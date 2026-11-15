@@ -192,13 +192,18 @@ export function pasteLanes(pattern: Pattern, laneIds: number[], cursor: PasteCur
   return laneIds.slice(cursor.top, cursor.top + pattern.lanes);
 }
 
+/** Overlaps smaller than this are rounding, not overlaps. */
+const pasteTolerance = (pattern: Pattern) => Math.max(pattern.width, 1) * 1e-6;
+
+/** Whether no block on one of the lanes overlaps the span from start to end. */
+const spanFree = (blocks: Block[], lanes: number[], start: number, end: number, tolerance: number) =>
+  !blocks.some((b) => lanes.includes(b.laneId) && b.start < end - tolerance && b.end > start + tolerance);
+
 /** Whether the space under the paste cursor is empty: no rectangle on any of its lanes overlaps it. */
 export function pasteSpaceFree(blocks: Block[], pattern: Pattern, laneIds: number[], cursor: PasteCursor): boolean {
   const lanes = pasteLanes(pattern, laneIds, cursor);
   if (!lanes) return false;
-  const tolerance = Math.max(pattern.width, 1) * 1e-6;
-  const end = cursor.x + pattern.width;
-  return !blocks.some((b) => lanes.includes(b.laneId) && b.start < end - tolerance && b.end > cursor.x + tolerance);
+  return spanFree(blocks, lanes, cursor.x, cursor.x + pattern.width, pasteTolerance(pattern));
 }
 
 /** The rectangles of the pattern pasted at the cursor, each on its lane at its place. */
@@ -207,4 +212,42 @@ export function pastedRectangles(pattern: Pattern, laneIds: number[], cursor: Pa
   return pattern.rectangles.flatMap((r) =>
     lanes[r.lane] === undefined ? [] : [{ ...r, laneId: lanes[r.lane], start: cursor.x + r.start, end: cursor.x + r.end }],
   );
+}
+
+/**
+ * For integrating: the rectangles of the pattern pasted at the cursor, each with whether its own place is empty, so
+ * that the free ones can be put even where others of the pattern can't.
+ */
+export function integratedRectangles(blocks: Block[], pattern: Pattern, laneIds: number[], cursor: PasteCursor) {
+  const tolerance = pasteTolerance(pattern);
+  return pastedRectangles(pattern, laneIds, cursor).map((r) => ({
+    ...r,
+    free: spanFree(blocks, [r.laneId], r.start, r.end, tolerance),
+  }));
+}
+
+/** For overwriting: the blocks that the pattern's rectangles pasted at the cursor overlap, which have to make room. */
+export function overwrittenBlocks(blocks: Block[], pattern: Pattern, laneIds: number[], cursor: PasteCursor): Block[] {
+  const tolerance = pasteTolerance(pattern);
+  const rectangles = pastedRectangles(pattern, laneIds, cursor);
+  return blocks.filter((b) => rectangles.some((r) => !spanFree([b], [r.laneId], r.start, r.end, tolerance)));
+}
+
+/**
+ * For trimming: the blocks that the pattern's rectangles pasted at the cursor overlap, each with the pieces left of
+ * it once the rectangles have cut out their places; a block can be split in two or more, or go entirely.
+ */
+export function trimmedBlocks(blocks: Block[], pattern: Pattern, laneIds: number[], cursor: PasteCursor) {
+  const tolerance = pasteTolerance(pattern);
+  const rectangles = pastedRectangles(pattern, laneIds, cursor);
+  return overwrittenBlocks(blocks, pattern, laneIds, cursor).map((block) => {
+    const pieces: { start: number; end: number }[] = [];
+    let start = block.start;
+    for (const r of rectangles.filter((r) => r.laneId === block.laneId).sort((a, b) => a.start - b.start)) {
+      if (r.start - start > tolerance) pieces.push({ start, end: Math.min(r.start, block.end) });
+      start = Math.max(start, r.end);
+    }
+    if (block.end - start > tolerance) pieces.push({ start, end: block.end });
+    return { block, pieces: pieces.filter((p) => p.end - p.start > tolerance) };
+  });
 }

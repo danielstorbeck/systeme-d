@@ -60,7 +60,10 @@ import { moveBorder, placeBorders, resolveBorders, type Borders } from './border
 import {
   copyPattern,
   cursorOn,
+  integratedRectangles,
   moveCursor,
+  overwrittenBlocks,
+  trimmedBlocks,
   patternCandidates,
   patternRange,
   pasteLanes,
@@ -183,14 +186,41 @@ interface NextStep {
 
 /**
  * A pattern pasted in pattern mode: where the paste cursor was before and after, the ids of the blocks put, and once
- * undone the blocks as they were taken out, with the chains that left the pool with them.
+ * undone the blocks as they were taken out, with the chains that left the pool with them. An overwriting paste also
+ * keeps the blocks it deleted, with their chains, while it is done.
  */
 interface PatternPaste {
   before: PasteCursor;
   after: PasteCursor;
   blockIds: number[];
-  removed?: { blocks: Block[]; chains: PooledChain[] };
+  removed?: RemovedBlocks;
+  /** Whether it overwrote, so that a redo deletes the blocks in the way again. */
+  overwrites: boolean;
+  overwritten?: RemovedBlocks;
 }
+
+interface RemovedBlocks {
+  blocks: Block[];
+  chains: PooledChain[];
+}
+
+/** A step of pattern mode's choice for z and y: the choice to go back (or forward) to, and the blocks cut with x. */
+interface PatternStep {
+  selection: Set<number>;
+  cut?: RemovedBlocks;
+}
+
+/** Whether two blocks on the same lane overlap by more than rounding. */
+const blocksOverlap = (a: Block, b: Block) => a.laneId === b.laneId && a.start < b.end - 1e-9 && a.end > b.start + 1e-9;
+
+/** Pattern mode's kinds of paste cursor, shown with p, i, o and t. */
+type PasteKind = 'whole' | 'integrate' | 'overwrite' | 'trim';
+const PASTE_KINDS: Partial<Record<Command['action'], PasteKind>> = {
+  cursor: 'whole',
+  integrate: 'integrate',
+  overwrite: 'overwrite',
+  trim: 'trim',
+};
 
 /** After the wheel stops turning over a block, its note goes on sounding this long. */
 const WHEEL_SOUND_HOLD_MS = 400;
@@ -326,9 +356,12 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   const patternRef = useRef<{ cursor: PatternCursor | null; selection: Set<number> }>({ cursor: null, selection: new Set() });
   /** The pattern copied with c; it stays until another one is copied. */
   const copiedPatternRef = useRef<Pattern | null>(null);
-  /** The choices before each change of the current visit to pattern mode, for z and y. */
-  const patternUndoStackRef = useRef<Set<number>[]>([]);
-  const patternRedoStackRef = useRef<Set<number>[]>([]);
+  /**
+   * The choices before each change of the current visit to pattern mode, for z and y. A step of x also holds the
+   * rectangles it cut: undoing it puts them back, redoing it takes them out again.
+   */
+  const patternUndoStackRef = useRef<PatternStep[]>([]);
+  const patternRedoStackRef = useRef<PatternStep[]>([]);
   /** Until this time (performance.now()), the rectangles just copied flash. */
   const patternFlashUntilRef = useRef(0);
   /**
@@ -352,10 +385,21 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   };
   /** Pattern mode's paste cursor, shown with p; null while hidden. */
   const patternPasteRef = useRef<PasteCursor | null>(null);
+  /**
+   * The kind of paste cursor: shown with p it pastes the whole pattern into empty space; with i it integrates, pasting
+   * the pattern's rectangles whose own places are empty; with o it overwrites, deleting the rectangles in their way.
+   */
+  const patternPasteKindRef = useRef<PasteKind>('whole');
   /** The pastes of the current visit to pattern mode, for z and y while the paste cursor is shown. */
   const patternPasteUndoStackRef = useRef<PatternPaste[]>([]);
   const patternPasteRedoStackRef = useRef<PatternPaste[]>([]);
-  /** The lanes under the paste cursor and whether the space there is empty; undefined while it is hidden. */
+  /**
+   * The lanes under the paste cursor, whether the space there is empty, and the rectangles it would put, each with
+   * whether its own place is empty, those of them pasting puts, the blocks overwriting would delete, and the blocks
+   * trimming would cut, with their pieces left; undefined while it is hidden. While integrating, the place counts as
+   * free if any rectangle can be put, and only those are; while overwriting or trimming, it always is, and all of
+   * them are.
+   */
   const patternPastePlace = () => {
     const cursor = patternPasteRef.current;
     const pattern = copiedPatternRef.current;
@@ -365,7 +409,16 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     const lanes = pasteLanes(pattern, laneIds, cursor);
     if (!lanes) return undefined;
     const rows = laneRows.filter((row) => lanes.includes(row.lane.id));
-    return { cursor, pattern, laneIds, rows, free: pasteSpaceFree(blocks, pattern, laneIds, cursor) };
+    const kind = patternPasteKindRef.current;
+    const rectangles =
+      kind === 'integrate' || kind === 'trim'
+        ? integratedRectangles(blocks, pattern, laneIds, cursor)
+        : pastedRectangles(pattern, laneIds, cursor).map((r) => ({ ...r, free: true }));
+    const put = kind === 'integrate' ? rectangles.filter((r) => r.free) : rectangles;
+    const free = kind === 'whole' ? pasteSpaceFree(blocks, pattern, laneIds, cursor) : put.length > 0;
+    const overwritten = kind === 'overwrite' ? overwrittenBlocks(blocks, pattern, laneIds, cursor) : [];
+    const trimmed = kind === 'trim' ? trimmedBlocks(blocks, pattern, laneIds, cursor) : [];
+    return { cursor, pattern, rows, free, kind, rectangles, put, overwritten, trimmed };
   };
   const sizeRef = useRef({ width: 0, height: 0 });
   const frameRef = useRef(0);
@@ -642,19 +695,36 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       drawBlock(ctx, viewRef.current, place.laneRow.top, LANE_HEIGHT_PX, place.span.start, place.span.end, '', ink);
     }
     // Pattern mode's paste cursor covers the pattern's lanes over its width, green if empty, red if not; the
-    // rectangles it would put are outlined in it.
+    // rectangles it would put are outlined in it. The integrating and overwriting ones are only outlined, dashed,
+    // and colour each rectangle instead: green where it goes, red where it overlaps a rectangle, which when
+    // overwriting is the existing rectangle, as that is deleted.
     const pastePlace = patternPastePlace();
     if (pastePlace) {
-      const { cursor, pattern, laneIds, rows, free } = pastePlace;
-      ctx.fillStyle = style.getPropertyValue(free ? '--paste-free-fill' : '--paste-taken-fill').trim() || 'transparent';
-      ctx.strokeStyle = style.getPropertyValue(free ? '--border-line' : '--cursor').trim() || ink;
+      const { cursor, pattern, rows, free, kind, rectangles, overwritten } = pastePlace;
+      const integrate = kind !== 'whole';
+      const colours = (ok: boolean) => {
+        ctx.fillStyle = style.getPropertyValue(ok ? '--paste-free-fill' : '--paste-taken-fill').trim() || 'transparent';
+        ctx.strokeStyle = style.getPropertyValue(ok ? '--border-line' : '--cursor').trim() || ink;
+      };
+      colours(free);
+      if (integrate) {
+        ctx.fillStyle = 'transparent';
+        ctx.strokeStyle = ink;
+        ctx.setLineDash([6, 4]);
+      }
       ctx.lineWidth = SELECTED_LINE_WIDTH;
       for (const row of rows) drawBlock(ctx, viewRef.current, row.top, LANE_HEIGHT_PX, cursor.x, cursor.x + pattern.width, '', ink);
       ctx.fillStyle = 'transparent';
       ctx.lineWidth = 1;
-      ctx.setLineDash([3, 3]);
-      for (const r of pastedRectangles(pattern, laneIds, cursor)) {
+      ctx.setLineDash(integrate ? [] : [3, 3]);
+      colours(false);
+      for (const b of overwritten) {
+        const row = rows.find((candidate) => candidate.lane.id === b.laneId);
+        if (row) drawBlock(ctx, viewRef.current, row.top, LANE_HEIGHT_PX, b.start, b.end, '', ink);
+      }
+      for (const r of rectangles) {
         const row = rows.find((candidate) => candidate.lane.id === r.laneId);
+        if (integrate) colours(r.free);
         if (row) drawBlock(ctx, viewRef.current, row.top, LANE_HEIGHT_PX, r.start, r.end, '', ink);
       }
       ctx.setLineDash([]);
@@ -1227,7 +1297,10 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   };
 
   /**
-   * Pattern mode's pasting: p shows the paste cursor right of the right border, or hides it; while it is shown,
+   * Pattern mode's pasting: p shows the paste cursor right of the right border, or hides it, and i likewise the
+   * integrating one, which pastes only the rectangles whose own places are empty, and o the overwriting one, which
+   * deletes the rectangles in the way of the pattern's, and t the trimming one, which cuts just the places of the
+   * pattern's rectangles out of those in their way; while one is shown,
    * h and l move it to the previous or next mark of the selected ruler (the main ruler if none is selected), j and k
    * a lane down or up, v pastes the pattern if the space under it is empty and moves it on by the pattern's width,
    * and z and y undo and redo pastes. Returns whether the command was one of these.
@@ -1235,8 +1308,14 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   const patternPasteCommand = (command: Command, laneIds: number[], rightBorder: number): boolean => {
     const pattern = copiedPatternRef.current;
     const cursor = patternPasteRef.current;
-    if (command.action === 'cursor') {
-      if (cursor) patternPasteRef.current = null;
+    const kind = PASTE_KINDS[command.action];
+    if (kind) {
+      // p, i and o each show or hide their own kind of paste cursor; while another kind is shown, they switch to theirs.
+      const switching = cursor && patternPasteKindRef.current !== kind;
+      patternPasteKindRef.current = kind;
+      if (switching) {
+        // The cursor stays where it is.
+      } else if (cursor) patternPasteRef.current = null;
       else if (pattern) {
         const start = startPasteCursor(pattern, laneIds.length, rightBorder);
         patternPasteRef.current = start ?? null;
@@ -1266,9 +1345,20 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         return true;
       }
       case 'paste': {
-        if (!patternPastePlace()?.free) return true;
-        // Each block gets its own copy of the pattern's chord and chain, so that the pattern stays as it is.
-        const blockIds = pastedRectangles(pattern, laneIds, cursor).map((r) =>
+        const place = patternPastePlace();
+        if (!place?.free) return true;
+        // Overwriting first deletes the blocks in the way; trimming takes them out too and puts back the pieces left
+        // of them, as new blocks with the same content and ruler, which go with the paste for undo.
+        const chainOf = (block: Block) => chainsRef.current.find((entry) => entry.id === block.chainId)!.chain;
+        const pieces = place.trimmed.flatMap(({ block, pieces }) => pieces.map((piece) => ({ block, piece, chain: chainOf(block) })));
+        const inWay = [...place.overwritten, ...place.trimmed.map(({ block }) => block)];
+        const overwritten = inWay.length > 0 ? removeBlocks(inWay.map((b) => b.id)) : undefined;
+        const pieceIds = pieces.map(({ block, piece, chain }) =>
+          addBlock(block.laneId, piece, structuredClone(chain), { pitch: block.pitch, text: block.text, chord: [...block.chord] }),
+        );
+        // Each block gets its own copy of the pattern's chord and chain, so that the pattern stays as it is. While
+        // integrating, only the rectangles whose places are empty are put.
+        const blockIds = place.put.map((r) =>
           addBlock(r.laneId, { start: r.start, end: r.end }, structuredClone(r.chain), {
             pitch: r.pitch,
             text: r.text,
@@ -1276,29 +1366,51 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
           }),
         );
         const after = { ...cursor, x: cursor.x + pattern.width };
-        undoStack.push({ before: cursor, after, blockIds });
+        undoStack.push({
+          before: cursor,
+          after,
+          blockIds: [...blockIds, ...pieceIds],
+          overwrites: place.kind === 'overwrite' || place.kind === 'trim',
+          overwritten,
+        });
         patternPasteRedoStackRef.current = [];
         moveTo(after);
         return true;
       }
       case 'undo': {
-        // Pastes whose blocks have all been deleted since are skipped.
+        // Pastes whose blocks have all been deleted since are skipped. The blocks an overwriting paste deleted come
+        // back, those whose places are still empty once the pasted blocks are gone.
         let paste;
+        let back: Block[] = [];
         let removed;
-        while ((paste = undoStack.pop()) && !(removed = removeBlocks(paste.blockIds)));
+        while ((paste = undoStack.pop())) {
+          const ids = paste.blockIds;
+          back = paste.overwritten?.blocks.filter((block) => canRestoreBesides(block, ids)) ?? [];
+          if ((removed = removeBlocks(ids))) break;
+        }
         if (!paste || !removed) return true;
+        if (back.length > 0) restoreBlocks({ blocks: back, chains: chainsOf(back, paste.overwritten!.chains, removed.chains) });
         paste.removed = removed;
+        paste.overwritten = undefined;
         redoStack.push(paste);
         moveTo(paste.before);
         return true;
       }
       case 'redo': {
-        // A paste only comes back if its lanes are still there and its place still empty.
+        // A paste only comes back if its lanes are still there and its place still empty, apart from the blocks an
+        // overwriting paste deletes again.
         const paste = redoStack[redoStack.length - 1];
-        if (!paste?.removed || !paste.removed.blocks.every((block) => canRestore({ block }))) return true;
+        if (!paste?.removed) return true;
+        const { removed } = paste;
+        const again = paste.overwrites
+          ? latestRef.current.blocks.filter((b) => removed.blocks.some((block) => blocksOverlap(b, block))).map((b) => b.id)
+          : [];
+        if (!removed.blocks.every((block) => canRestoreBesides(block, again))) return true;
         redoStack.pop();
-        restoreBlocks(paste.removed);
+        const overwritten = again.length > 0 ? removeBlocks(again) : undefined;
+        restoreBlocks({ blocks: removed.blocks, chains: chainsOf(removed.blocks, removed.chains, overwritten?.chains ?? []) });
         paste.removed = undefined;
+        paste.overwritten = overwritten;
         undoStack.push(paste);
         moveTo(paste.after);
         return true;
@@ -1309,8 +1421,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
 
   /**
    * Pattern mode: h, j, k and l move the select cursor; a, s and d choose or unchoose all rectangles between the
-   * borders, those on the cursor's lane, or the one under the cursor; c copies the chosen ones as a pattern; z and y
-   * undo and redo changes of the choice.
+   * borders, those on the cursor's lane, or the one under the cursor; c copies the chosen ones as a pattern, and x
+   * copies and deletes them; z and y undo and redo changes of the choice and cuts.
    */
   const patternCommand = (command: Command) => {
     const { laneIds, range, candidates, cursor } = patternChoice();
@@ -1335,25 +1447,42 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       const current = new Set(candidates.filter((b) => state.selection.has(b.id)).map((b) => b.id));
       const next = toggleGroup(current, ids);
       if (next.size === state.selection.size && [...next].every((id) => state.selection.has(id))) return;
-      patternUndoStackRef.current.push(state.selection);
+      patternUndoStackRef.current.push({ selection: state.selection });
       patternRedoStackRef.current = [];
       state.selection = next;
-    } else if (command.action === 'undo' || command.action === 'redo') {
-      const [from, to] =
-        command.action === 'undo' ? [patternUndoStackRef, patternRedoStackRef] : [patternRedoStackRef, patternUndoStackRef];
-      const selection = from.current.pop();
-      if (!selection) return;
-      to.current.push(state.selection);
-      state.selection = selection;
-    } else if (command.action === 'copy') {
+    } else if (command.action === 'undo') {
+      // Undoing a cut puts the rectangles back whose places are still empty.
+      const step = patternUndoStackRef.current.pop();
+      if (!step) return;
+      if (step.cut) {
+        const back = step.cut.blocks.filter((block) => canRestoreBesides(block, []));
+        if (back.length > 0) restoreBlocks({ blocks: back, chains: chainsOf(back, step.cut.chains) });
+      }
+      patternRedoStackRef.current.push({ selection: state.selection, cut: step.cut });
+      state.selection = step.selection;
+    } else if (command.action === 'redo') {
+      const step = patternRedoStackRef.current.pop();
+      if (!step) return;
+      const cut = step.cut && removeBlocks(step.cut.blocks.map((b) => b.id));
+      patternUndoStackRef.current.push({ selection: state.selection, cut });
+      state.selection = step.selection;
+    } else if (command.action === 'copy' || command.action === 'cut') {
       const pattern = range && copyPattern(candidates, state.selection, laneIds, chainsRef.current, range);
       if (!pattern) return;
       copiedPatternRef.current = pattern;
       // A paste cursor already shown takes the size of the new pattern, on lanes that are there.
       const paste = patternPasteRef.current;
       if (paste) patternPasteRef.current = laneIds.length >= pattern.lanes ? shiftPasteCursor(paste, pattern, laneIds.length, 0) : null;
-      patternFlashUntilRef.current = performance.now() + PATTERN_COPY_FLASH_MS;
-      window.setTimeout(requestDraw, PATTERN_COPY_FLASH_MS + 20);
+      if (command.action === 'cut') {
+        // The chosen rectangles go, and with them the choice.
+        const cut = removeBlocks(candidates.filter((b) => state.selection.has(b.id)).map((b) => b.id));
+        patternUndoStackRef.current.push({ selection: state.selection, cut });
+        patternRedoStackRef.current = [];
+        state.selection = new Set();
+      } else {
+        patternFlashUntilRef.current = performance.now() + PATTERN_COPY_FLASH_MS;
+        window.setTimeout(requestDraw, PATTERN_COPY_FLASH_MS + 20);
+      }
     } else {
       return;
     }
@@ -1480,6 +1609,27 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       lanes.some((lane) => lane.id === block.laneId) &&
       !blocks.some((b) => b.id === block.id || (b.laneId === block.laneId && b.start < block.end && b.end > block.start))
     );
+  };
+
+  /**
+   * Whether a block taken out can come back once the blocks with the given ids are gone: its lane is still there and
+   * no other block has taken its place.
+   */
+  const canRestoreBesides = (block: Block, ignoredIds: number[]) => {
+    const { lanes, blocks } = latestRef.current;
+    return (
+      lanes.some((lane) => lane.id === block.laneId) &&
+      !blocks.some((b) => !ignoredIds.includes(b.id) && (b.id === block.id || blocksOverlap(b, block)))
+    );
+  };
+
+  /**
+   * The chains blocks coming back refer to, from the given sets of chains that left the pool: a chain shared by a
+   * deleted block and a pasted one leaves the pool with whichever goes last.
+   */
+  const chainsOf = (blocks: Block[], ...sets: PooledChain[][]) => {
+    const ids = new Set(blocks.map((b) => b.chainId));
+    return sets.flat().filter((chain, i, all) => ids.has(chain.id) && all.findIndex((c) => c.id === chain.id) === i);
   };
 
   /** Puts a block taken out back, with its chain if that left the pool with it. */

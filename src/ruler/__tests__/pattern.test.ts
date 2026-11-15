@@ -4,7 +4,9 @@ import type { Block } from '../lanes';
 import {
   copyPattern,
   inRange,
+  integratedRectangles,
   moveCursor,
+  overwrittenBlocks,
   pasteLanes,
   pasteSpaceFree,
   pastedRectangles,
@@ -14,6 +16,7 @@ import {
   startCursor,
   startPasteCursor,
   toggleGroup,
+  trimmedBlocks,
 } from '../pattern';
 
 const block = (id: number, laneId: number, start: number, end: number): Block => ({
@@ -157,6 +160,31 @@ describe('paste cursor', () => {
     expect(pastedRectangles(pattern, laneIds, { top: 2, x: 5 }).map(({ laneId, start, end }) => ({ laneId, start, end }))).toEqual([
       { laneId: 30, start: 5, end: 6 },
       { laneId: 40, start: 6, end: 7 },
+    ]);
+  });
+
+  it('when integrating, tells for each rectangle whether its own place is empty', () => {
+    // Lane 20 is taken where the cursor is, but not under the pattern's rectangle there; lane 30's is in the way.
+    const taken = [block(1, 20, 6, 6.5), block(2, 30, 6.5, 8)];
+    expect(pasteSpaceFree(taken, pattern, laneIds, { top: 1, x: 5 })).toBe(false);
+    expect(integratedRectangles(taken, pattern, laneIds, { top: 1, x: 5 }).map(({ laneId, free }) => ({ laneId, free }))).toEqual([
+      { laneId: 20, free: true },
+      { laneId: 30, free: false },
+    ]);
+  });
+
+  it('when overwriting, finds the rectangles in the way of the pattern’s rectangles', () => {
+    const existing = [block(1, 20, 6, 6.5), block(2, 30, 6.5, 8), block(3, 30, 4, 6), block(4, 10, 5, 7)];
+    expect(overwrittenBlocks(existing, pattern, laneIds, { top: 1, x: 5 }).map((b) => b.id)).toEqual([2]);
+  });
+
+  it('when trimming, cuts the places of the pattern’s rectangles out of the rectangles in the way', () => {
+    // Lane 20 gets [5, 6] and lane 30 [6, 7].
+    const existing = [block(1, 20, 4, 8), block(2, 30, 6.5, 8), block(3, 30, 6.2, 6.8), block(4, 30, 4, 6)];
+    expect(trimmedBlocks(existing, pattern, laneIds, { top: 1, x: 5 }).map(({ block, pieces }) => ({ id: block.id, pieces }))).toEqual([
+      { id: 1, pieces: [{ start: 4, end: 5 }, { start: 6, end: 8 }] },
+      { id: 2, pieces: [{ start: 7, end: 8 }] },
+      { id: 3, pieces: [] },
     ]);
   });
 });

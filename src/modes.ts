@@ -52,7 +52,7 @@ export const MODE_SUMMARIES: Record<Mode, string> = {
   border: 'mark an interval with two green borders, moved along the marks of the selected ruler',
   transport: 'play, stop and loop, between the borders if they are visible',
   next: 'add rectangles and empty spaces one after the other, to the right of the highlighted rectangle',
-  pattern: 'choose rectangles of some lanes between the borders, copy them as a pattern and paste it into empty space, once or several times in a row',
+  pattern: 'choose rectangles of some lanes between the borders, copy (or cut) them as a pattern and paste it into empty space, or integrate its rectangles one by one into the empty places among others, or overwrite or trim the rectangles in its way, once or several times in a row',
 };
 
 /** The order of the modes in the help overlay: help first. */
@@ -77,7 +77,11 @@ export type Command =
   | { action: 'loop' }
   | { action: 'mark' }
   | { action: 'copy' }
+  | { action: 'cut' }
   | { action: 'cursor' }
+  | { action: 'integrate' }
+  | { action: 'overwrite' }
+  | { action: 'trim' }
   | { action: 'paste' }
   | { action: 'pitch' }
   | { action: 'text' }
@@ -250,22 +254,46 @@ const BINDINGS: Record<Mode, Binding[]> = {
         'copy the chosen rectangles as a pattern, as wide as between the borders. It stays as it was copied, whatever happens to the lanes and rectangles afterwards, until another pattern is copied, also after leaving pattern mode',
     },
     {
+      key: 'x',
+      command: { action: 'cut' },
+      description: 'cut: copy the chosen rectangles as a pattern, like c, and delete them from where they are',
+    },
+    {
       key: 'p',
       command: { action: 'cursor' },
       description:
-        'show or hide the paste cursor; needs a copied pattern. It is as wide as the pattern and covers as many lanes as it, starting right of the right border (or of the rightmost rectangle without borders), on the lanes the pattern was copied from. It is green where the space is empty and red where a rectangle is in the way',
+        'show or hide the paste cursor; needs a copied pattern. It is as wide as the pattern and covers as many lanes as it, starting right of the right border (or of the rightmost rectangle without borders), on the lanes the pattern was copied from. It is green where the space is empty and red where a rectangle is in the way. While another kind of paste cursor (i, o or t) is shown, switch to this one',
+    },
+    {
+      key: 'i',
+      command: { action: 'integrate' },
+      description:
+        'show or hide the integrating paste cursor; needs a copied pattern. It is shown like the paste cursor of p, but dashed, and it marks each rectangle of the pattern on its own: green where its place is empty, red where it overlaps a rectangle. While another kind of paste cursor (p, o or t) is shown, switch to this one',
+    },
+    {
+      key: 'o',
+      command: { action: 'overwrite' },
+      description:
+        'show or hide the overwriting paste cursor; needs a copied pattern. It is shown like the paste cursor of p, but dashed; the rectangles of the pattern are green, and the rectangles they overlap, which pasting deletes, red. While another kind of paste cursor (p, i or t) is shown, switch to this one',
+    },
+    {
+      key: 't',
+      command: { action: 'trim' },
+      description:
+        'show or hide the trimming paste cursor; needs a copied pattern. It is shown like the paste cursor of p, but dashed; the rectangles of the pattern are green where their places are empty and red where they cut into rectangles, which pasting shortens or splits so that just their places are freed. While another kind of paste cursor (p, i or o) is shown, switch to this one',
     },
     {
       key: 'v',
       command: { action: 'paste' },
-      description: 'paste the pattern where the paste cursor is, if the space is empty (green); the cursor then moves on by its width, so that repeated v pastes the pattern again and again in a row',
+      description:
+        'paste the pattern where the paste cursor is, if the space is empty (green); with the integrating cursor of i, paste only its green rectangles, into the empty places between the rectangles already there; with the overwriting cursor of o, paste all its rectangles, deleting the red ones in their way; with the trimming cursor of t, paste all its rectangles, shortening or splitting those in their way so that just their places are freed. The cursor then moves on by its width, so that repeated v pastes the pattern again and again in a row',
     },
     {
       key: 'z',
       command: { action: 'undo' },
-      description: 'undo the last change to the chosen rectangles, one step at a time; while the paste cursor is shown, undo the last paste instead and move the cursor back. Leaving pattern mode forgets them',
+      description: 'undo the last change to the chosen rectangles or the last cut, which puts the rectangles back, one step at a time; while the paste cursor is shown, undo the last paste instead and move the cursor back. Leaving pattern mode forgets them',
     },
-    { key: 'y', command: { action: 'redo' }, description: 'redo the last undone change to the chosen rectangles; while the paste cursor is shown, redo the last undone paste, if its space is still empty' },
+    { key: 'y', command: { action: 'redo' }, description: 'redo the last undone change to the chosen rectangles or cut; while the paste cursor is shown, redo the last undone paste, if its space is still empty (an overwriting paste deletes what is in its way again)' },
   ],
   help: [
     { key: 'j', command: { action: 'scroll', offset: 1 }, description: 'scroll down' },
