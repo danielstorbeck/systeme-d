@@ -27,6 +27,7 @@ const block = (id: number, laneId: number, start: number, end: number): Block =>
   chainId: 1,
   pitch: 60 + id,
   text: 'a',
+  lyric: 'a',
   chord: [],
 });
 
@@ -128,8 +129,8 @@ describe('paste cursor', () => {
     lanes: 2,
     topLane: 1,
     rectangles: [
-      { lane: 0, start: 0, end: 1, pitch: 60, text: 'a', chord: [], chain: [] },
-      { lane: 1, start: 1, end: 2, pitch: 62, text: 'a', chord: [], chain: [] },
+      { lane: 0, start: 0, end: 1, pitch: 60, text: 'a', lyric: 'a', chord: [], chain: [] },
+      { lane: 1, start: 1, end: 2, pitch: 62, text: 'a', lyric: 'a', chord: [], chain: [] },
     ],
   };
   const laneIds = [10, 20, 30, 40];

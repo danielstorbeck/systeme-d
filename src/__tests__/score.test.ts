@@ -22,6 +22,7 @@ const block = (laneId: number, start: number, end: number, pitch = 60, extra: Pa
   chainId: 1,
   pitch,
   text: 'la',
+  lyric: 'la',
   chord: [],
   ...extra,
 });
@@ -119,14 +120,14 @@ describe('exportScore', () => {
         block(1, 0, 0.25, 36),
         block(1, 0.25, 0.5, 38),
         block(2, 0, 1, 60, { chord: [4, 7] }),
-        block(3, 0, 0.5, 72, { text: 'a"' }),
-        block(3, 0.5, 1, 74, { text: 'lu:' }),
+        block(3, 0, 0.5, 72, { text: 'a"', lyric: 'Ah"' }),
+        block(3, 0.5, 1, 74, { text: 'lu:', lyric: 'loo' }),
       ],
       120,
     )!;
     expect(score).toContain('\\new DrumStaff \\with { instrumentName = "Kit" } \\drummode {');
     expect(music(score)).toEqual(['bd4 sn4 r2 |', "<c' e' g'>1 |", "c''2 d''2 |"]);
-    expect(score).toContain('\\addlyrics { "a\\"" "lu:" }');
+    expect(score).toContain('\\addlyrics { "Ah\\"" "loo" }');
   });
 
   it('is named like the project file, with .ly', () => {

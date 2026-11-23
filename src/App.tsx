@@ -74,6 +74,8 @@ export function App() {
   const [pitchSound, setPitchSound] = useState<Sound | undefined>();
   /** Sung text of the highlighted block. */
   const [text, setText] = useState<string | undefined>();
+  /** Lyric of the highlighted block. */
+  const [lyric, setLyric] = useState<string | undefined>();
   /** Chord of the highlighted block. */
   const [chord, setChord] = useState<Chord | undefined>();
 
@@ -200,6 +202,7 @@ export function App() {
           setBlockId(block?.id);
           setPitch(block?.pitch);
           setText(block?.text);
+          setLyric(block?.lyric);
           setChord(block?.chord);
           setPitchKey(lane?.key);
           setPitchSound(lane?.sound);
@@ -233,6 +236,8 @@ export function App() {
         onPitchChange={(p) => workspaceRef.current?.setHighlightedPitch(p)}
         text={text}
         onTextChange={(t) => workspaceRef.current?.setHighlightedText(t)}
+        lyric={lyric}
+        onLyricChange={(l) => workspaceRef.current?.setHighlightedLyric(l)}
         chord={chord}
         onChordChange={(c) => workspaceRef.current?.setHighlightedChord(c)}
         projectName={projectName}

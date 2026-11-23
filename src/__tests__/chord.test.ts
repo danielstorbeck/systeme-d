@@ -35,6 +35,7 @@ describe('chords', () => {
     expect(noteName(60, 'sine', 'C', 'la', [4, 7])).toBe('4 C + 4 7');
     expect(noteName(60, 'sine', 'C', 'la', [])).toBe('4 C');
     expect(noteName(60, 'voice', 'C', 'la', [4, 7])).toBe('4 C, la');
+    expect(noteName(60, 'voice', 'C', 'la', [], 'Lied')).toBe('4 C, la, Lied');
     expect(noteName(36, 'drums', 'C', 'la', [4, 7])).toBe('bd');
   });
 });

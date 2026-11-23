@@ -9,8 +9,8 @@ import { FIRST_MARK } from './ruler/viewport';
 /**
  * A LilyPond score of the lanes' blocks. Time is counted in whole notes from mark 1 of the main ruler, so that a
  * main-ruler interval is a 4/4 bar, as in the MIDI export. Each lane with blocks gets a staff: a drum staff for
- * drums, a staff in the lane's key otherwise, with the sung text as lyrics in voice lanes. The lanes' segment
- * lines are the bar lines; without any, every main-ruler interval is a bar of 4/4. Notes whose edges don't fall
+ * drums, a staff in the lane's key otherwise, with the blocks' lyrics (not their X-SAMPA) under it in voice lanes.
+ * The lanes' segment lines are the bar lines; without any, every main-ruler interval is a bar of 4/4. Notes whose edges don't fall
  * on binary fractions of a bar (rulers whose ratio against the main ruler isn't m:n with m a power of two) are
  * written in tuplets, nested where that is simpler.
  */
@@ -343,7 +343,7 @@ function laneStaff(lane: Lane, blocks: Block[], bars: Bar[], tempo: string | und
   });
   lines.push(`${INDENT}}`);
   if (lane.sound === 'voice') {
-    const syllables = pieces.filter((p) => p.block).map((p) => quote(p.block!.text));
+    const syllables = pieces.filter((p) => p.block).map((p) => quote(p.block!.lyric));
     lines.push(`${INDENT}\\addlyrics { ${syllables.join(' ')} }`);
   }
   return lines;

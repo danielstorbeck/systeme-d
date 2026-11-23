@@ -44,7 +44,7 @@ export const MODE_KEYS: Record<Mode, string> = {
 /** What each mode is for, in a few words. */
 export const MODE_SUMMARIES: Record<Mode, string> = {
   depeche: 'the everyday mode; keys work on the highlighted rectangle and the Mark field, and copy and paste rectangles',
-  content: 'move between rectangles and set their pitch, chord, text and drum by typing',
+  content: 'move between rectangles and set their pitch, chord, X-SAMPA, lyric and drum by typing',
   help: 'show this overview of the keyboard shortcuts',
   extension: 'resize the highlighted rectangle mark by mark of the selected sub-ruler, into free space, at least one interval wide',
   lane: 'create, remove, select and move lanes',
@@ -85,6 +85,7 @@ export type Command =
   | { action: 'paste' }
   | { action: 'pitch' }
   | { action: 'text' }
+  | { action: 'lyric' }
   | { action: 'chord' }
   | { action: 'listen' }
   | { action: 'silence' }
@@ -177,7 +178,13 @@ const BINDINGS: Record<Mode, Binding[]> = {
     {
       key: 't',
       command: { action: 'text' },
-      description: 'go to the Text field of the highlighted rectangle, in a voice lane, to edit what it sings',
+      description: 'go to the X-SAMPA field of the highlighted rectangle, in a voice lane, to edit what it sings in phonetic notation',
+    },
+    {
+      key: 'n',
+      command: { action: 'lyric' },
+      description:
+        'go to the Lyric field of the highlighted rectangle, in a voice lane, to edit its lyric in the normal spelling of its language; it is not sung, but the MIDI and LilyPond exports take it',
     },
     ...drumBindings(),
     {
@@ -377,8 +384,8 @@ const OTHER_KEYS: Partial<Record<Mode, KeyHelp[]>> = {
   ],
   content: [
     { keys: 'h l j k', description: 'if no rectangle is highlighted, highlight the one in view nearest the middle of the view' },
-    { keys: 'Enter', description: 'in the Pitch, Chord or Text field: take what was typed and leave the field; in the empty Pitch field, keep the pitch shown greyed out' },
-    { keys: 'Esc', description: 'in the Pitch, Chord or Text field: leave the field; a pitch being typed or a drum not yet confirmed is dropped' },
+    { keys: 'Enter', description: 'in the Pitch, Chord, X-SAMPA or Lyric field: take what was typed and leave the field; in the empty Pitch field, keep the pitch shown greyed out' },
+    { keys: 'Esc', description: 'in the Pitch, Chord, X-SAMPA or Lyric field: leave the field; a pitch being typed or a drum not yet confirmed is dropped' },
   ],
   depeche: [
     { keys: 'h l j k', description: 'if no rectangle is highlighted, highlight the one in view nearest the middle of the view' },

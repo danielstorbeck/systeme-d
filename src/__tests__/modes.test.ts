@@ -27,6 +27,7 @@ describe('content mode', () => {
     expect(MODE_COMMANDS.content.k).toEqual({ action: 'highlight', direction: 'up' });
     expect(MODE_COMMANDS.content.p).toEqual({ action: 'pitch' });
     expect(MODE_COMMANDS.content.t).toEqual({ action: 'text' });
+    expect(MODE_COMMANDS.content.n).toEqual({ action: 'lyric' });
     expect(MODE_COMMANDS.content.v).toEqual({ action: 'chord' });
     expect(MODE_COMMANDS.content.i).toEqual({ action: 'listen' });
     expect(MODE_COMMANDS.content.o).toEqual({ action: 'silence' });

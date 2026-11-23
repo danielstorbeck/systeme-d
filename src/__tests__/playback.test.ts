@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { blocksUnder, DEFAULT_BPM, marksPerSecond, parseBpm, playbackEnd, resumePosition } from '../playback';
 import type { Block } from '../ruler/lanes';
 
-const block = (id: number, start: number, end: number): Block => ({ id, laneId: 1, start, end, chainId: 1, pitch: 60, text: 'la', chord: [] });
+const block = (id: number, start: number, end: number): Block => ({ id, laneId: 1, start, end, chainId: 1, pitch: 60, text: 'la', lyric: 'la', chord: [] });
 
 describe('playback', () => {
   it('moves one mark per four beats', () => {

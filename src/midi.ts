@@ -46,8 +46,8 @@ export function laneTrack(lane: Lane, blocks: Block[], channel: number): number[
     const start = toTick(block.start);
     // Even a block shorter than a tick sounds.
     const end = Math.max(start + 1, toTick(block.end));
-    if (lane.sound === 'voice' && block.text !== '') {
-      events.push({ tick: start, order: 1, bytes: metaEvent(0x05, block.text) });
+    if (lane.sound === 'voice' && block.lyric !== '') {
+      events.push({ tick: start, order: 1, bytes: metaEvent(0x05, block.lyric) });
     }
     for (const pitch of blockPitches(lane.sound, block)) {
       events.push({ tick: start, order: 2, bytes: [0x90 | channel, pitch, VELOCITY] });

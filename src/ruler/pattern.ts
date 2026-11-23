@@ -114,6 +114,7 @@ export interface PatternRectangle {
   end: number;
   pitch: number;
   text: string;
+  lyric: string;
   chord: number[];
   /** The ruler it was drawn with, as it was when the pattern was copied. */
   chain: RulerChain;
@@ -155,6 +156,7 @@ export function copyPattern(
       end: block.end - range.start,
       pitch: block.pitch,
       text: block.text,
+      lyric: block.lyric,
       chord: [...block.chord],
       chain: structuredClone(pooled!.chain),
     }))

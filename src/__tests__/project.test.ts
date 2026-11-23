@@ -23,7 +23,7 @@ const state: WorkspaceState = {
   rulers,
   lanes: addLane([], 2, 1),
   lanesCreated: 1,
-  blocks: [{ id: 4, laneId: 2, start: 1, end: 5 / 3, chainId: 7, pitch: 64, text: 'la', chord: [4, 7] }],
+  blocks: [{ id: 4, laneId: 2, start: 1, end: 5 / 3, chainId: 7, pitch: 64, text: 'la', lyric: 'la', chord: [4, 7] }],
   chains: [{ id: 7, chain: chainOf(rulers, 1) }],
   view: { offsetX: 0.5, scale: 40 },
 };
@@ -85,6 +85,13 @@ describe('project documents', () => {
     expect(parseProject(withField('blocks', [withoutText])).blocks[0].text).toBe('la');
     expect(parseProject(withField('blocks', [{ ...withoutText, text: 'bO~ Zur' }])).blocks[0].text).toBe('bO~ Zur');
     expect(() => parseProject(withField('blocks', [{ ...withoutText, text: 'l_a' }]))).toThrow(/"blocks"/);
+  });
+
+  it('give blocks from projects saved before lyrics existed "la", keep any lyric and reject one that is no text', () => {
+    const { lyric: _, ...withoutLyric } = state.blocks[0];
+    expect(parseProject(withField('blocks', [withoutLyric])).blocks[0].lyric).toBe('la');
+    expect(parseProject(withField('blocks', [{ ...withoutLyric, lyric: 'Grüß Gott!' }])).blocks[0].lyric).toBe('Grüß Gott!');
+    expect(() => parseProject(withField('blocks', [{ ...withoutLyric, lyric: 3 }]))).toThrow(/"blocks"/);
   });
 
   it('keep chords, give blocks from projects saved before chords existed none, and reject broken chords', () => {

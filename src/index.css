@@ -308,7 +308,8 @@ input.ratio-label:focus {
   opacity: 0.5;
 }
 
-.toolbar-input.text {
+.toolbar-input.text,
+.toolbar-input.lyric {
   width: 140px;
 }
 
@@ -329,7 +330,7 @@ input.ratio-label:focus {
   width: 72px;
 }
 
-/* A field the keys went to: the Mark field after g, the Pitch, Chord and Text fields after p, v and t in content mode. */
+/* A field the keys went to: the Mark field after g, the Pitch, Chord, X-SAMPA and Lyric fields after p, v, t and n in content mode. */
 .toolbar-input.active,
 .toolbar-select.active {
   border-color: var(--selected);

@@ -21,6 +21,7 @@ const block = (id: number, laneId: number, start: number, end: number, pitch: nu
   chainId: 1,
   pitch,
   text: 'la',
+  lyric: 'la',
   chord: [],
   ...extra,
 });
@@ -91,7 +92,7 @@ describe('MIDI export', () => {
   const blocks = [
     block(1, 10, 1, 1.25, 40, { chord: [7] }),
     block(2, 11, 1.5, 2, 99), // not a drum of the kit: plays the kick
-    block(3, 13, 2, 3, 64, { text: 'hEl@U', chord: [4, 7] }),
+    block(3, 13, 2, 3, 64, { text: 'hEl@U', lyric: 'hello', chord: [4, 7] }),
   ];
   const files = exportMidi('Song', lanes, blocks, 90);
 
@@ -124,10 +125,10 @@ describe('MIDI export', () => {
     expect(beat.some((e) => (e.status & 0xf0) === 0xc0)).toBe(false);
   });
 
-  it('gives voices only their melody, with the text as lyrics', () => {
+  it('gives voices only their melody, with the lyric, not the X-SAMPA, as lyrics', () => {
     const singer = readMidi(files[0].bytes).tracks[3];
     expect(notes(singer, 0x90)).toEqual([{ tick: 3840, channel: 1, pitch: 64 }]);
-    expect(singer.find((e) => e.meta === 0x05)).toMatchObject({ tick: 3840, text: 'hEl@U' });
+    expect(singer.find((e) => e.meta === 0x05)).toMatchObject({ tick: 3840, text: 'hello' });
     // The lane's own file is the same track.
     expect(readMidi(files[3].bytes).tracks[1]).toEqual(singer);
   });

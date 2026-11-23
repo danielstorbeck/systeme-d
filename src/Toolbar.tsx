@@ -57,6 +57,9 @@ interface ToolbarProps {
   /** Sung text of the highlighted block; it can only be edited in voice lanes. */
   text: string | undefined;
   onTextChange: (text: string) => void;
+  /** Lyric of the highlighted block, in the normal spelling of its language; it can only be edited in voice lanes. */
+  lyric: string | undefined;
+  onLyricChange: (lyric: string) => void;
   /** Chord of the highlighted block; it can only be edited in lanes with a waveform sound. */
   chord: Chord | undefined;
   onChordChange: (chord: Chord) => void;
@@ -111,6 +114,8 @@ export function Toolbar({
   onPitchChange,
   text: blockText,
   onTextChange,
+  lyric: blockLyric,
+  onLyricChange,
   chord,
   onChordChange,
   projectName,
@@ -166,6 +171,13 @@ export function Toolbar({
   useEffect(() => {
     setTextDraft((draft) => (draft === blockText ? draft : (blockText ?? '')));
   }, [blockText]);
+  const [lyricDraft, setLyricDraft] = useState(blockLyric ?? '');
+  // Likewise for the lyric, which can be any text.
+  useEffect(() => {
+    setLyricDraft((draft) => (draft === blockLyric ? draft : (blockLyric ?? '')));
+  }, [blockLyric]);
+  const lyricInputRef = useRef<HTMLInputElement>(null);
+  const [lyricFocused, setLyricFocused] = useState(false);
   const pitchSelectRef = useRef<HTMLSelectElement>(null);
   const [pitchFocused, setPitchFocused] = useState(false);
   /** The pitch being typed after p in content mode; null while the Pitch list is shown. */
@@ -244,11 +256,18 @@ export function Toolbar({
     chordInputRef.current?.select();
   };
 
-  /** Content mode's t: the Text field takes the keys, if the highlighted rectangle is in a voice lane. */
+  /** Content mode's t: the X-SAMPA field takes the keys, if the highlighted rectangle is in a voice lane. */
   const startText = () => {
     if (!fieldsRef.current.textEditable) return;
     textInputRef.current?.focus();
     textInputRef.current?.select();
+  };
+
+  /** Content mode's n: the Lyric field takes the keys, if the highlighted rectangle is in a voice lane. */
+  const startLyric = () => {
+    if (!fieldsRef.current.textEditable) return;
+    lyricInputRef.current?.focus();
+    lyricInputRef.current?.select();
   };
 
   /** Sets a mode; going back to the mode before help keeps that mode's state, e.g. the selected lane. */
@@ -264,7 +283,8 @@ export function Toolbar({
       active === markInputRef.current ||
       active === pitchSelectRef.current ||
       active === chordInputRef.current ||
-      active === textInputRef.current
+      active === textInputRef.current ||
+      active === lyricInputRef.current
     ) {
       (active as HTMLElement).blur();
     }
@@ -315,6 +335,7 @@ export function Toolbar({
         else if (command.action === 'mark') focusMark();
         else if (command.action === 'pitch') startPitch();
         else if (command.action === 'text') startText();
+        else if (command.action === 'lyric') startLyric();
         else if (command.action === 'chord') startChord();
         else if (command.action === 'drum') chooseDrum(command.drum);
         else {
@@ -339,6 +360,7 @@ export function Toolbar({
   const pitchEntryClasses = ['toolbar-input pitch active', pitchEntryInvalid && 'invalid'].filter(Boolean).join(' ');
   const chordClasses = ['toolbar-input chord', chordInvalid && 'invalid', chordFocused && 'active'].filter(Boolean).join(' ');
   const textClasses = ['toolbar-input text', textInvalid && 'invalid', textFocused && 'active'].filter(Boolean).join(' ');
+  const lyricClasses = ['toolbar-input lyric', lyricFocused && 'active'].filter(Boolean).join(' ');
   const markClasses = ['toolbar-input', invalid && 'invalid', markFocused && 'active'].filter(Boolean).join(' ');
 
   const play = () => {
@@ -563,7 +585,7 @@ export function Toolbar({
           />
         </label>
         <label className="toolbar-field">
-          Text:
+          X-SAMPA:
           <input
             ref={textInputRef}
             className={textClasses}
@@ -588,6 +610,33 @@ export function Toolbar({
             onBlur={() => {
               setTextFocused(false);
               setTextDraft(blockText ?? '');
+            }}
+          />
+        </label>
+        <label className="toolbar-field">
+          Lyric:
+          <input
+            ref={lyricInputRef}
+            className={lyricClasses}
+            value={textEditable ? lyricDraft : ''}
+            disabled={!textEditable}
+            autoComplete="off"
+            title={
+              textEditable
+                ? 'The lyric of the highlighted rectangle, in the normal spelling of its language; it is not sung, but the MIDI and LilyPond exports take it'
+                : 'Highlight a rectangle in a Voice lane to edit its lyric'
+            }
+            onChange={(e) => {
+              setLyricDraft(e.target.value);
+              onLyricChange(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+            }}
+            onFocus={() => setLyricFocused(true)}
+            onBlur={() => {
+              setLyricFocused(false);
+              setLyricDraft(blockLyric ?? '');
             }}
           />
         </label>

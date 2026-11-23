@@ -3,7 +3,7 @@ import { DEFAULT_KEY, isKey } from './keys';
 import { DEFAULT_PITCH, isPitch } from './pitch';
 import { DEFAULT_BPM, isBpm } from './playback';
 import { DEFAULT_SOUND, isSound } from './sound';
-import { DEFAULT_TEXT, isVoiceText } from './xsampa';
+import { DEFAULT_LYRIC, DEFAULT_TEXT, isVoiceText } from './xsampa';
 import type { PooledChain } from './ruler/chains';
 import { DEFAULT_VOLUME, isVolume, type Block, type Lane } from './ruler/lanes';
 import { isSegments } from './ruler/segments';
@@ -87,11 +87,12 @@ export function parseProject(text: string): ProjectDocument {
       segments: lane.segments ?? [],
     })),
     lanesCreated,
-    // Likewise for blocks saved before they had a pitch, a text or a chord.
+    // Likewise for blocks saved before they had a pitch, a text, a lyric or a chord.
     blocks: blocks.map((block) => ({
       ...block,
       pitch: block.pitch ?? DEFAULT_PITCH,
       text: block.text ?? DEFAULT_TEXT,
+      lyric: block.lyric ?? DEFAULT_LYRIC,
       chord: block.chord ?? [],
     })),
     chains,
@@ -286,15 +287,16 @@ function isLane(
   );
 }
 
-/** A block, possibly without a pitch, text or chord as in projects saved before blocks had them. */
+/** A block, possibly without a pitch, text, lyric or chord as in projects saved before blocks had them. */
 function isBlock(
   value: unknown,
-): value is Omit<Block, 'pitch' | 'text' | 'chord'> & Partial<Pick<Block, 'pitch' | 'text' | 'chord'>> {
+): value is Omit<Block, 'pitch' | 'text' | 'lyric' | 'chord'> & Partial<Pick<Block, 'pitch' | 'text' | 'lyric' | 'chord'>> {
   return (
     isObject(value) &&
     (value.chord === undefined || isChord(value.chord)) &&
     (value.pitch === undefined || isPitch(value.pitch)) &&
     (value.text === undefined || isVoiceText(value.text)) &&
+    (value.lyric === undefined || typeof value.lyric === 'string') &&
     isCount(value.id) &&
     isCount(value.laneId) &&
     isCount(value.chainId) &&

@@ -5,7 +5,7 @@ import { emptyState, nextIds, type WorkspaceState } from '../project';
 import type { Key } from '../keys';
 import { DEFAULT_DRUM_PITCH, stepDrum } from '../drums';
 import { DEFAULT_PITCH, noteName } from '../pitch';
-import { DEFAULT_TEXT } from '../xsampa';
+import { DEFAULT_LYRIC, DEFAULT_TEXT } from '../xsampa';
 import type { Chord } from '../chord';
 import { blocksUnder, DEFAULT_BPM, marksPerSecond, playbackEnd, resumePosition } from '../playback';
 import { Synth, type Sound } from '../sound';
@@ -23,6 +23,7 @@ import {
   renameLane,
   setBlockPitch,
   setBlockChord,
+  setBlockLyric,
   setBlockText,
   setLaneKey,
   setLaneSound,
@@ -124,6 +125,8 @@ export interface RulerWorkspaceHandle {
   setHighlightedPitch: (pitch: number) => void;
   /** Sets the sung text of the highlighted block, if there is one. */
   setHighlightedText: (text: string) => void;
+  /** Sets the lyric of the highlighted block, if there is one. */
+  setHighlightedLyric: (lyric: string) => void;
   /** Sets the chord of the highlighted block, if there is one. */
   setHighlightedChord: (chord: Chord) => void;
   /**
@@ -680,7 +683,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
           ctx.strokeStyle = highlighted ? highlight : blockStroke;
           ctx.lineWidth = highlighted ? SELECTED_LINE_WIDTH : 1;
         }
-        drawBlock(ctx, viewRef.current, top, LANE_HEIGHT_PX, block.start, block.end, noteName(block.pitch, lane.sound, lane.key, block.text, block.chord), ink);
+        drawBlock(ctx, viewRef.current, top, LANE_HEIGHT_PX, block.start, block.end, noteName(block.pitch, lane.sound, lane.key, block.text, block.chord, block.lyric), ink);
         ctx.globalAlpha = 1;
       }
     }
@@ -1016,13 +1019,13 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     laneId: number,
     span: { start: number; end: number },
     chain: RulerChain,
-    { pitch, text, chord }: BlockContent,
+    { pitch, text, lyric, chord }: BlockContent,
   ) => {
     const pooled = findChain(chainsRef.current, chain);
     const chainId = pooled?.id ?? nextChainIdRef.current++;
     if (!pooled) updateChains([...chainsRef.current, { id: chainId, chain }]);
     const id = nextBlockIdRef.current++;
-    setBlocks((current) => [...current, { id, laneId, ...span, chainId, pitch, text, chord }]);
+    setBlocks((current) => [...current, { id, laneId, ...span, chainId, pitch, text, lyric, chord }]);
     return id;
   };
 
@@ -1150,7 +1153,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     scrollIntoView(next.start);
   };
 
-  /** Content mode: h, j, k and l move the highlight; the Pitch and Text fields are the toolbar's. */
+  /** Content mode: h, j, k and l move the highlight; the Pitch and X-SAMPA fields are the toolbar's. */
   const contentCommand = (command: Command) => {
     if (command.action === 'highlight') moveHighlight(command.direction);
     // i sounds the highlighted block until o, like holding it down with the mouse, but only while nothing plays.
@@ -1228,7 +1231,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       } else {
         const source = blockBefore(blocks, laneId, place.span.start);
         const drums = latestRef.current.lanes.find((lane) => lane.id === laneId)?.sound === 'drums';
-        const content = source ?? { pitch: drums ? DEFAULT_DRUM_PITCH : DEFAULT_PITCH, text: DEFAULT_TEXT, chord: [] };
+        const content = source ?? { pitch: drums ? DEFAULT_DRUM_PITCH : DEFAULT_PITCH, text: DEFAULT_TEXT, lyric: DEFAULT_LYRIC, chord: [] };
         const id = addBlock(laneId, place.span, place.chain, content);
         next.anchor = { blockId: id };
         next.editing = true;
@@ -1354,7 +1357,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         const inWay = [...place.overwritten, ...place.trimmed.map(({ block }) => block)];
         const overwritten = inWay.length > 0 ? removeBlocks(inWay.map((b) => b.id)) : undefined;
         const pieceIds = pieces.map(({ block, piece, chain }) =>
-          addBlock(block.laneId, piece, structuredClone(chain), { pitch: block.pitch, text: block.text, chord: [...block.chord] }),
+          addBlock(block.laneId, piece, structuredClone(chain), { pitch: block.pitch, text: block.text, lyric: block.lyric, chord: [...block.chord] }),
         );
         // Each block gets its own copy of the pattern's chord and chain, so that the pattern stays as it is. While
         // integrating, only the rectangles whose places are empty are put.
@@ -1362,6 +1365,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
           addBlock(r.laneId, { start: r.start, end: r.end }, structuredClone(r.chain), {
             pitch: r.pitch,
             text: r.text,
+            lyric: r.lyric,
             chord: [...r.chord],
           }),
         );
@@ -1792,6 +1796,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       return addBlock(laneId, span, selectedChain()!, {
         pitch: drums ? DEFAULT_DRUM_PITCH : DEFAULT_PITCH,
         text: DEFAULT_TEXT,
+        lyric: DEFAULT_LYRIC,
         chord: [],
       });
     },
@@ -1885,6 +1890,10 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       setHighlightedText: (text) => {
         const id = layoutRef.current.highlightedId;
         if (id !== null) setBlocks((current) => setBlockText(current, id, text));
+      },
+      setHighlightedLyric: (lyric) => {
+        const id = layoutRef.current.highlightedId;
+        if (id !== null) setBlocks((current) => setBlockLyric(current, id, lyric));
       },
       setHighlightedChord: (chord) => {
         const id = layoutRef.current.highlightedId;

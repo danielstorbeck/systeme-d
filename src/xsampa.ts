@@ -6,6 +6,9 @@
 /** New blocks sing "la". */
 export const DEFAULT_TEXT = 'la';
 
+/** New blocks have the lyric "la", in the normal spelling of a language rather than in X-SAMPA. */
+export const DEFAULT_LYRIC = 'la';
+
 export type Manner =
   | 'vowel'
   | 'plosive'

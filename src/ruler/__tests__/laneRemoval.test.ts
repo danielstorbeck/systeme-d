@@ -10,6 +10,7 @@ const block = (id: number, laneId: number, chainId: number): Block => ({
   chainId,
   pitch: 60,
   text: 'la',
+  lyric: 'la',
   chord: [],
 });
 

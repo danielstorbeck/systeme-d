@@ -33,12 +33,17 @@ export interface Block {
   pitch: number;
   /** What it sings in a voice lane, in X-SAMPA; other lanes keep it for when they become voice lanes. */
   text: string;
+  /**
+   * The lyric in the normal spelling of its language, which isn't said; it isn't sung but kept for use elsewhere,
+   * e.g. in the MIDI and LilyPond exports.
+   */
+  lyric: string;
   /** Further notes in semitones above the pitch, played with it in melodic lanes; empty for a single note. */
   chord: Chord;
 }
 
 /** What a block holds besides its place. */
-export type BlockContent = Pick<Block, 'pitch' | 'text' | 'chord'>;
+export type BlockContent = Pick<Block, 'pitch' | 'text' | 'lyric' | 'chord'>;
 
 /** Every lane starts at half volume, which leaves room to make one lane stand out. */
 export const DEFAULT_VOLUME = 50;
@@ -98,6 +103,10 @@ export function changeLaneVolume(lanes: Lane[], id: number, percent: number): La
 
 export function setBlockText(blocks: Block[], id: number, text: string): Block[] {
   return blocks.map((block) => (block.id === id ? { ...block, text } : block));
+}
+
+export function setBlockLyric(blocks: Block[], id: number, lyric: string): Block[] {
+  return blocks.map((block) => (block.id === id ? { ...block, lyric } : block));
 }
 
 export function setBlockChord(blocks: Block[], id: number, chord: Chord): Block[] {
@@ -226,7 +235,7 @@ export interface CopiedBlock extends BlockContent {
 export function copyBlock(block: Block, grid: Grid): CopiedBlock {
   const intervals = (block.end - block.start) / grid.interval;
   const whole = Math.round(intervals);
-  return { pitch: block.pitch, text: block.text, chord: block.chord, intervals: Math.abs(intervals - whole) < 1e-6 ? whole : intervals };
+  return { pitch: block.pitch, text: block.text, lyric: block.lyric, chord: block.chord, intervals: Math.abs(intervals - whole) < 1e-6 ? whole : intervals };
 }
 
 /**
