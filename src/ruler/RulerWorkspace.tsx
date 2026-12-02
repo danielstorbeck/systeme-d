@@ -35,6 +35,7 @@ import {
   type CopiedBlock,
   type Direction,
   type Lane,
+  type StoredLane,
 } from './lanes';
 import {
   connectorPath,
@@ -55,6 +56,16 @@ import {
 import { addSegmentLine, formatSegmentLength, removeSegmentLine, segmentLineAt, snapToBinaryMarks } from './segments';
 import { RatioLabel } from './RatioLabel';
 import { laneAfterRemoval, removeLane, restoreLane, type LaneRemoval, type LaneWork } from './laneRemoval';
+import {
+  copyName,
+  copyWorksheet,
+  emptyWorksheet,
+  newWorksheetName,
+  segmentsOf,
+  storedLanes,
+  withSegments,
+  type Worksheet,
+} from './worksheets';
 import { moveRuler, neighbourRuler, removeRulerTree, restoreRulerTree, rulerAfterRemoval, type RulerRemoval } from './rulerTree';
 import type { Command, Mode } from '../modes';
 import { moveBorder, placeBorders, resolveBorders, type Borders } from './borders';
@@ -98,10 +109,19 @@ export interface RulerWorkspaceHandle {
   showFirstMarks: (count: number) => void;
   /** Adds a lane below the existing ones. */
   addLane: () => void;
-  /** The current work, including the view, for saving. */
+  /** The current work, all worksheets with their views, for saving. */
   getState: () => WorkspaceState;
   /** Replaces the current work, e.g. with an opened project. */
   loadState: (state: WorkspaceState) => void;
+  /** Adds an empty worksheet after the current one and shows it. */
+  newWorksheet: () => void;
+  /** Adds a copy of the current worksheet after it and shows it. */
+  copyWorksheet: () => void;
+  /** Shows another worksheet; playback stops. */
+  switchWorksheet: (id: number) => void;
+  renameWorksheet: (name: string) => void;
+  /** Deletes the current worksheet and shows the next one (else the one before); false if it is the only one. */
+  deleteWorksheet: () => boolean;
   /**
    * Prepares a mode that was just set: lane mode selects the top lane, ruler mode the top sub-ruler if none is,
    * border mode shows the borders if they are hidden and a sub-ruler is selected.
@@ -159,7 +179,48 @@ interface RulerWorkspaceProps {
   mode?: Mode;
   /** Shows each lane's segment lines in an upper part, where clicks set and remove them. */
   segmentation?: boolean;
+  /** Called with the worksheets, in order, and the current one's id whenever they change. */
+  onWorksheetsChange?: (worksheets: WorksheetEntry[], currentId: number) => void;
 }
+
+/** A worksheet as listed: its id and name. */
+export interface WorksheetEntry {
+  id: number;
+  name: string;
+}
+
+/**
+ * A worksheet with what the workspace keeps of it while another one is shown: the highlight, the borders, the
+ * playhead, pattern mode's choice and the undo histories of the commands that work on it. The paste cursors, next
+ * mode's green line and the histories that only last for one visit to a mode are not kept.
+ */
+interface SheetSession {
+  sheet: Worksheet;
+  highlightedId: number | null;
+  borders: Borders | null;
+  playhead: number | null;
+  patternSelection: Set<number>;
+  rulerUndo: RulerRemoval[];
+  rulerRedo: RulerRemoval[];
+  deletionUndo: BlockDeletion[];
+  deletionRedo: BlockDeletion[];
+  pasteUndo: number[];
+  pasteRedo: BlockDeletion[];
+}
+
+const freshSession = (sheet: Worksheet, borders: Borders | null = null): SheetSession => ({
+  sheet,
+  highlightedId: null,
+  borders,
+  playhead: null,
+  patternSelection: new Set(),
+  rulerUndo: [],
+  rulerRedo: [],
+  deletionUndo: [],
+  deletionRedo: [],
+  pasteUndo: [],
+  pasteRedo: [],
+});
 
 /** On first load the view is scaled so that this many marks fill the width. */
 const INITIAL_MARK_COUNT = 10;
@@ -258,18 +319,38 @@ const VOLUME_LABEL_WIDTH_PX = RIGHT_GUTTER_PX - 2 * PLUS_BUTTON_RIGHT_PX;
  * The view lives in a ref so panning doesn't re-render React.
  */
 export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspaceProps>(function RulerWorkspace(
-  { initialState, onChange, onSelectedLaneChange, onHighlightedBlockChange, bpm = DEFAULT_BPM, onPlayingChange, loop = false, mode = 'depeche', segmentation = false },
+  {
+    initialState,
+    onChange,
+    onSelectedLaneChange,
+    onHighlightedBlockChange,
+    bpm = DEFAULT_BPM,
+    onPlayingChange,
+    loop = false,
+    mode = 'depeche',
+    segmentation = false,
+    onWorksheetsChange,
+  },
   ref,
 ) {
   // Without saved work, start with only the main ruler.
   const [initial] = useState(() => initialState ?? emptyState());
   const initialIds = useMemo(() => nextIds(initial), [initial]);
-  const [rulers, setRulers] = useState(initial.rulers);
+  const initialSheet = initial.worksheets.find((sheet) => sheet.id === initial.currentWorksheetId) ?? initial.worksheets[0];
+  // Every worksheet's session; the current one's is brought up to date (see flushSheet) before it is read.
+  const sessionsRef = useRef<Map<number, SheetSession>>(null!);
+  sessionsRef.current ??= new Map(initial.worksheets.map((sheet) => [sheet.id, freshSession(sheet)]));
+  const [sheetList, setSheetList] = useState<WorksheetEntry[]>(() => initial.worksheets.map(({ id, name }) => ({ id, name })));
+  const sheetListRef = useRef(sheetList);
+  const [currentSheetId, setCurrentSheetId] = useState(initialSheet.id);
+  const currentSheetIdRef = useRef(currentSheetId);
+  const nextSheetIdRef = useRef(initialIds.worksheet);
+  const [rulers, setRulers] = useState(initialSheet.rulers);
   const nextIdRef = useRef(initialIds.node);
   const rows = useMemo(() => layoutRows(orderRulers(rulers)), [rulers]);
   const rowsById = useMemo(() => new Map(rows.map((row) => [row.node.id, row])), [rows]);
   const gutter = leftGutterWidth(rows);
-  const [lanes, setLanes] = useState(initial.lanes);
+  const [lanes, setLanes] = useState(() => withSegments(initial.lanes, initialSheet.segments));
   const lanesCreatedRef = useRef(initial.lanesCreated);
   const laneRows = useMemo(() => layoutLanes(lanes, rows, segmentation), [lanes, rows, segmentation]);
   /** The lane whose label is highlighted; the key field in the toolbar shows and sets its key. */
@@ -277,13 +358,13 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   const selectedLane = lanes.find((lane) => lane.id === selectedLaneId);
   const selectedLaneIdRef = useRef(selectedLaneId);
   selectedLaneIdRef.current = selectedLaneId;
-  const [blocks, setBlocks] = useState(initial.blocks);
+  const [blocks, setBlocks] = useState(initialSheet.blocks);
   const nextBlockIdRef = useRef(initialIds.block);
   /** At most one block is highlighted; the others are drawn neutral. */
   const [highlightedId, setHighlightedId] = useState<number | null>(null);
   // The pool of ruler chains referenced by blocks. Mirrored in a ref so that pointer handlers see it at once.
-  const [chains, setChains] = useState(initial.chains);
-  const chainsRef = useRef(initial.chains);
+  const [chains, setChains] = useState(initialSheet.chains);
+  const chainsRef = useRef(initialSheet.chains);
   const nextChainIdRef = useRef(initialIds.chain);
   const updateChains = useCallback((next: PooledChain[]) => {
     chainsRef.current = next;
@@ -292,7 +373,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const viewRef = useRef<View>(initialState?.view ?? INITIAL_VIEW);
+  const viewRef = useRef<View>(initialState ? initialSheet.view : INITIAL_VIEW);
   /** The borders of border mode, or null while hidden. */
   const bordersRef = useRef<Borders | null>(null);
   /** The borders at the current positions of the marks they sit on, or null while hidden. */
@@ -452,7 +533,13 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   onChangeRef.current = onChange;
   useEffect(() => {
     onChangeRef.current?.();
-  }, [rulers, lanes, blocks, chains]);
+  }, [rulers, lanes, blocks, chains, sheetList, currentSheetId]);
+
+  const onWorksheetsChangeRef = useRef(onWorksheetsChange);
+  onWorksheetsChangeRef.current = onWorksheetsChange;
+  useEffect(() => {
+    onWorksheetsChangeRef.current?.(sheetList, currentSheetId);
+  }, [sheetList, currentSheetId]);
 
   const onSelectedLaneChangeRef = useRef(onSelectedLaneChange);
   onSelectedLaneChangeRef.current = onSelectedLaneChange;
@@ -893,24 +980,168 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   const pasteRedoStackRef = useRef<BlockDeletion[]>([]);
   /** A sub-ruler derived from the keyboard, whose ratio label takes the focus when it appears. */
   const [focusRatioId, setFocusRatioId] = useState<number | null>(null);
-  const currentLaneWork = (): LaneWork => ({
-    lanes: latestRef.current.lanes,
-    blocks: latestRef.current.blocks,
-    chains: chainsRef.current,
-  });
-  const applyLaneWork = (work: LaneWork) => {
-    setLanes(work.lanes);
-    setBlocks(work.blocks);
-    updateChains(work.chains);
+
+  // Worksheets. The current one lives in the state and refs above; the others in their sessions. Until the render
+  // after a worksheet was brought in (or the lanes changed in all of them), the state still shows what was there
+  // before, so the sessions are the truth and the current one's is not overwritten from the state.
+  const sessionStaleRef = useRef(false);
+  const [sheetVersion, setSheetVersion] = useState(0);
+  useEffect(() => {
+    sessionStaleRef.current = false;
+  }, [sheetVersion]);
+
+  const setSheets = (list: WorksheetEntry[]) => {
+    sheetListRef.current = list;
+    setSheetList(list);
   };
-  /** Removes a lane, recording the removal for undo; returns false if there is no such lane. */
+
+  /** Brings the current worksheet's session up to date with the state. */
+  const flushSheet = () => {
+    if (sessionStaleRef.current) return;
+    const id = currentSheetIdRef.current;
+    const { rulers, lanes, blocks } = latestRef.current;
+    sessionsRef.current.set(id, {
+      sheet: {
+        id,
+        name: sheetListRef.current.find((entry) => entry.id === id)?.name ?? '',
+        rulers,
+        blocks,
+        chains: chainsRef.current,
+        segments: segmentsOf(lanes),
+        view: viewRef.current,
+      },
+      highlightedId: layoutRef.current.highlightedId,
+      borders: bordersRef.current,
+      playhead: playheadRef.current,
+      patternSelection: patternRef.current.selection,
+      rulerUndo: rulerUndoStackRef.current,
+      rulerRedo: rulerRedoStackRef.current,
+      deletionUndo: deletionUndoStackRef.current,
+      deletionRedo: deletionRedoStackRef.current,
+      pasteUndo: pasteUndoStackRef.current,
+      pasteRedo: pasteRedoStackRef.current,
+    });
+  };
+
+  /** All worksheets in order, the current one up to date, with their names. */
+  const allSheets = (): Worksheet[] => {
+    flushSheet();
+    return sheetListRef.current.map(({ id, name }) => ({ ...sessionsRef.current.get(id)!.sheet, name }));
+  };
+
+  /** Shows a worksheet from its session, with the given lanes; playback stops. */
+  const bringIn = (session: SheetSession, lanes: StoredLane[]) => {
+    stopPlayback();
+    stopAudition();
+    sessionStaleRef.current = true;
+    setSheetVersion((version) => version + 1);
+    const { sheet } = session;
+    currentSheetIdRef.current = sheet.id;
+    setCurrentSheetId(sheet.id);
+    setRulers(sheet.rulers);
+    setLanes(withSegments(lanes, sheet.segments));
+    setBlocks(sheet.blocks);
+    updateChains(sheet.chains);
+    setHighlightedId(session.highlightedId);
+    viewRef.current = sheet.view;
+    bordersRef.current = session.borders;
+    playheadRef.current = session.playhead;
+    patternRef.current = { cursor: null, selection: session.patternSelection };
+    rulerUndoStackRef.current = session.rulerUndo;
+    rulerRedoStackRef.current = session.rulerRedo;
+    deletionUndoStackRef.current = session.deletionUndo;
+    deletionRedoStackRef.current = session.deletionRedo;
+    pasteUndoStackRef.current = session.pasteUndo;
+    pasteRedoStackRef.current = session.pasteRedo;
+    // What only lasts while in a mode starts afresh.
+    setFocusRatioId(null);
+    extensionUndoStackRef.current = [];
+    pasteCursorRef.current = null;
+    nextRef.current = null;
+    nextUndoStackRef.current = [];
+    nextRedoStackRef.current = [];
+    patternUndoStackRef.current = [];
+    patternRedoStackRef.current = [];
+    patternPasteRef.current = null;
+    patternPasteUndoStackRef.current = [];
+    patternPasteRedoStackRef.current = [];
+    requestDraw();
+  };
+
+  const switchSheet = (id: number) => {
+    const session = sessionsRef.current.get(id);
+    if (id === currentSheetIdRef.current || !session) return;
+    const lanes = storedLanes(latestRef.current.lanes);
+    flushSheet();
+    bringIn(session, lanes);
+  };
+
+  /** Puts a new worksheet after the current one and shows it. */
+  const insertSheet = (session: SheetSession) => {
+    const lanes = storedLanes(latestRef.current.lanes);
+    flushSheet();
+    sessionsRef.current.set(session.sheet.id, session);
+    const list = [...sheetListRef.current];
+    const index = list.findIndex((entry) => entry.id === currentSheetIdRef.current);
+    list.splice(index + 1, 0, { id: session.sheet.id, name: session.sheet.name });
+    setSheets(list);
+    bringIn(session, lanes);
+  };
+
+  const newSheet = () => {
+    const name = newWorksheetName(sheetListRef.current.map((entry) => entry.name));
+    insertSheet(freshSession(emptyWorksheet(nextSheetIdRef.current++, name, viewRef.current)));
+  };
+
+  const copySheet = () => {
+    flushSheet();
+    const current = sessionsRef.current.get(currentSheetIdRef.current)!;
+    const name = sheetListRef.current.find((entry) => entry.id === current.sheet.id)?.name ?? '';
+    const copy = copyWorksheet(current.sheet, nextSheetIdRef.current++, copyName(name), nextBlockIdRef.current);
+    nextBlockIdRef.current = copy.nextBlockId;
+    insertSheet(freshSession(copy.sheet, current.borders));
+  };
+
+  const deleteSheet = (): boolean => {
+    const list = sheetListRef.current;
+    if (list.length <= 1) return false;
+    const index = list.findIndex((entry) => entry.id === currentSheetIdRef.current);
+    const lanes = storedLanes(latestRef.current.lanes);
+    sessionsRef.current.delete(currentSheetIdRef.current);
+    const rest = list.filter((_, i) => i !== index);
+    setSheets(rest);
+    bringIn(sessionsRef.current.get((rest[index] ?? rest[index - 1]).id)!, lanes);
+    return true;
+  };
+
+  const renameSheet = (name: string) => {
+    setSheets(sheetListRef.current.map((entry) => (entry.id === currentSheetIdRef.current ? { ...entry, name } : entry)));
+  };
+
+  /** The lanes and every worksheet, for lane commands, which work on all of them. */
+  const currentLaneWork = (): LaneWork<Worksheet> => ({ lanes: storedLanes(latestRef.current.lanes), sheets: allSheets() });
+  /** Takes over the lanes and worksheets after a lane command; highlights on rectangles that went are dropped. */
+  const applyLaneWork = (work: LaneWork<Worksheet>) => {
+    for (const sheet of work.sheets) {
+      const session = sessionsRef.current.get(sheet.id)!;
+      session.sheet = sheet;
+      if (!sheet.blocks.some((block) => block.id === session.highlightedId)) session.highlightedId = null;
+    }
+    const current = sessionsRef.current.get(currentSheetIdRef.current)!;
+    sessionStaleRef.current = true;
+    setSheetVersion((version) => version + 1);
+    setLanes(withSegments(work.lanes, current.sheet.segments));
+    setBlocks(current.sheet.blocks);
+    updateChains(current.sheet.chains);
+    setHighlightedId(current.highlightedId);
+  };
+  /** Removes a lane in all worksheets, recording the removal for undo; returns false if there is no such lane. */
   const removeLaneById = (id: number): boolean => {
     const result = removeLane(currentLaneWork(), id);
     if (!result) return false;
     const { work, removal } = result;
     applyLaneWork(work);
     setSelectedLaneId(laneAfterRemoval(work.lanes, removal.index));
-    setHighlightedId((highlighted) => (removal.blocks.some((block) => block.id === highlighted) ? null : highlighted));
     undoStackRef.current.push(removal);
     return true;
   };
@@ -1837,52 +2068,32 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       },
       addLane: addNewLane,
       getState: () => ({
-        rulers: layoutRef.current.rows.map((row) => row.node),
-        lanes: layoutRef.current.laneRows.map((row) => row.lane),
+        lanes: storedLanes(latestRef.current.lanes),
         lanesCreated: lanesCreatedRef.current,
-        blocks: layoutRef.current.blocks,
-        chains: chainsRef.current,
-        view: viewRef.current,
+        worksheets: allSheets(),
+        currentWorksheetId: currentSheetIdRef.current,
       }),
       loadState: (state) => {
-        stopPlayback();
         const ids = nextIds(state);
         nextIdRef.current = ids.node;
         nextBlockIdRef.current = ids.block;
         nextChainIdRef.current = ids.chain;
+        nextSheetIdRef.current = ids.worksheet;
         lanesCreatedRef.current = state.lanesCreated;
-        setRulers(state.rulers);
-        setLanes(state.lanes);
-        setBlocks(state.blocks);
-        updateChains(state.chains);
-        setHighlightedId(null);
+        sessionsRef.current = new Map(state.worksheets.map((sheet) => [sheet.id, freshSession(sheet)]));
+        setSheets(state.worksheets.map(({ id, name }) => ({ id, name })));
         setSelectedLaneId(null);
         undoStackRef.current = [];
         redoStackRef.current = [];
-        rulerUndoStackRef.current = [];
-        rulerRedoStackRef.current = [];
-        setFocusRatioId(null);
-        bordersRef.current = null;
-        playheadRef.current = null;
-        extensionUndoStackRef.current = [];
-        deletionUndoStackRef.current = [];
-        deletionRedoStackRef.current = [];
-        pasteUndoStackRef.current = [];
-        pasteRedoStackRef.current = [];
-        pasteCursorRef.current = null;
-        nextRef.current = null;
-        nextUndoStackRef.current = [];
-        nextRedoStackRef.current = [];
-        // A copied pattern doesn't depend on the work, so it stays for the next one.
-        patternRef.current = { cursor: null, selection: new Set() };
-        patternUndoStackRef.current = [];
-        patternRedoStackRef.current = [];
-        patternPasteRef.current = null;
-        patternPasteUndoStackRef.current = [];
-        patternPasteRedoStackRef.current = [];
-        viewRef.current = state.view;
-        requestDraw();
+        // A copied rectangle or pattern doesn't depend on the work, so it stays for the next one.
+        const current = state.worksheets.find((sheet) => sheet.id === state.currentWorksheetId) ?? state.worksheets[0];
+        bringIn(sessionsRef.current.get(current.id)!, state.lanes);
       },
+      newWorksheet: newSheet,
+      copyWorksheet: copySheet,
+      switchWorksheet: switchSheet,
+      renameWorksheet: renameSheet,
+      deleteWorksheet: deleteSheet,
       setHighlightedPitch: (pitch) => {
         const id = layoutRef.current.highlightedId;
         if (id !== null) setBlocks((current) => setBlockPitch(current, id, pitch));

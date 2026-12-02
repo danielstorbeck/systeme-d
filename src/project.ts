@@ -5,20 +5,21 @@ import { DEFAULT_BPM, isBpm } from './playback';
 import { DEFAULT_SOUND, isSound } from './sound';
 import { DEFAULT_LYRIC, DEFAULT_TEXT, isVoiceText } from './xsampa';
 import type { PooledChain } from './ruler/chains';
-import { DEFAULT_VOLUME, isVolume, type Block, type Lane } from './ruler/lanes';
+import { DEFAULT_VOLUME, isVolume, type Block, type Lane, type StoredLane } from './ruler/lanes';
 import { isSegments } from './ruler/segments';
-import { INITIAL_RULERS, MAIN_RULER_ID, type Ratio, type RulerNode } from './ruler/rulers';
+import { MAIN_RULER_ID, type Ratio, type RulerNode } from './ruler/rulers';
 import { clampView, INITIAL_VIEW, type View } from './ruler/viewport';
+import { emptyWorksheet, type Worksheet } from './ruler/worksheets';
 
-/** Everything the workspace needs to restore the user's work. */
+/** Everything the workspace needs to restore the user's work: the shared lanes and the worksheets. */
 export interface WorkspaceState {
-  rulers: RulerNode[];
-  lanes: Lane[];
+  lanes: StoredLane[];
   /** Lanes created so far, for naming the next one "Lane <n>". */
   lanesCreated: number;
-  blocks: Block[];
-  chains: PooledChain[];
-  view: View;
+  /** In the order they are listed. */
+  worksheets: Worksheet[];
+  /** The worksheet shown. */
+  currentWorksheetId: number;
 }
 
 /** What is autosaved and written to project files. Bump the version when the format changes. */
@@ -29,17 +30,20 @@ export interface ProjectDocument extends WorkspaceState {
   bpm: number;
 }
 
-export const PROJECT_VERSION = 1;
+/** Version 2 has worksheets; version 1 had one set of rulers, blocks and chains and kept the segment lines in the lanes. */
+export const PROJECT_VERSION = 2;
 export const DEFAULT_PROJECT_NAME = 'composition';
 /** The name of the project "New" starts. */
 export const NEW_PROJECT_NAME = 'unnamed';
+/** The name of the first worksheet of a new project, and of the one a version 1 project becomes. */
+export const FIRST_WORKSHEET_NAME = 'Sheet 1';
 export const AUTOSAVE_KEY = 'systeme-d.autosave';
 /** Where the autosave was kept while the project was called "conlon"; moved to AUTOSAVE_KEY on loading. */
 export const LEGACY_AUTOSAVE_KEY = 'conlon.autosave';
 
-/** Only the main ruler: no sub-rulers, lanes or blocks. */
+/** One worksheet with only the main ruler, and no lanes. */
 export function emptyState(view: View = INITIAL_VIEW): WorkspaceState {
-  return { rulers: INITIAL_RULERS, lanes: [], lanesCreated: 0, blocks: [], chains: [], view };
+  return { lanes: [], lanesCreated: 0, worksheets: [emptyWorksheet(1, FIRST_WORKSHEET_NAME, view)], currentWorksheetId: 1 };
 }
 
 export function toDocument(name: string, state: WorkspaceState, bpm: number = DEFAULT_BPM): ProjectDocument {
@@ -59,35 +63,70 @@ export function parseProject(text: string): ProjectDocument {
     throw new Error('The file is not valid JSON.');
   }
   if (!isObject(data)) throw new Error('The file does not contain a project.');
-  if (data.version !== PROJECT_VERSION) {
+  if (data.version !== PROJECT_VERSION && data.version !== 1) {
     throw new Error(`Unsupported project version ${JSON.stringify(data.version)}; expected ${PROJECT_VERSION}.`);
   }
-  const { name, bpm, rulers, lanes, lanesCreated, blocks, chains, view } = data;
+  const { name, bpm, lanes, lanesCreated } = data;
   check(typeof name === 'string', 'name');
   check(bpm === undefined || isBpm(bpm), 'bpm');
-  check(Array.isArray(rulers) && rulers.every(isRuler), 'rulers');
   check(Array.isArray(lanes) && lanes.every(isLane), 'lanes');
   check(isCount(lanesCreated), 'lanesCreated');
-  check(Array.isArray(blocks) && blocks.every(isBlock), 'blocks');
-  check(Array.isArray(chains) && chains.every(isPooledChain), 'chains');
-  check(isObject(view) && isFiniteNumber(view.offsetX) && isFiniteNumber(view.scale) && view.scale > 0, 'view');
 
-  const doc = {
+  let worksheets: Worksheet[];
+  let currentWorksheetId: number;
+  if (data.version === 1) {
+    // A version 1 project becomes one worksheet, which takes over the lanes' segment lines.
+    const segments: Record<number, number[]> = {};
+    for (const lane of lanes) if (lane.segments && lane.segments.length > 0) segments[lane.id] = lane.segments;
+    worksheets = [parseWorksheet({ ...data, id: 1, name: FIRST_WORKSHEET_NAME, segments }, '')];
+    currentWorksheetId = 1;
+  } else {
+    check(Array.isArray(data.worksheets) && data.worksheets.length > 0, 'worksheets');
+    worksheets = data.worksheets.map((sheet, i) => parseWorksheet(sheet, `worksheets[${i}].`));
+    check(isCount(data.currentWorksheetId), 'currentWorksheetId');
+    currentWorksheetId = data.currentWorksheetId;
+  }
+
+  const doc: ProjectDocument = {
     version: PROJECT_VERSION,
     name,
     // Projects saved before playback get the default speed.
     bpm: bpm ?? DEFAULT_BPM,
-    rulers,
-    // Projects saved before lanes had keys, sounds, volumes or segments get the defaults.
-    lanes: lanes.map((lane) => ({
+    // Projects saved before lanes had keys, sounds or volumes get the defaults.
+    lanes: lanes.map(({ segments: _, ...lane }) => ({
       ...lane,
       key: lane.key ?? DEFAULT_KEY,
       sound: lane.sound ?? DEFAULT_SOUND,
       volume: lane.volume ?? DEFAULT_VOLUME,
-      segments: lane.segments ?? [],
     })),
     lanesCreated,
-    // Likewise for blocks saved before they had a pitch, a text, a lyric or a chord.
+    worksheets,
+    currentWorksheetId,
+  };
+  checkReferences(doc);
+  return doc;
+}
+
+/** Reads a worksheet; error messages name its fields with `prefix` before them. */
+function parseWorksheet(data: unknown, prefix: string): Worksheet {
+  check(isObject(data), 'worksheets');
+  const { id, name, rulers, blocks, chains, segments, view } = data;
+  const field = (name: string) => `${prefix}${name}`;
+  check(isCount(id), field('id'));
+  check(typeof name === 'string', field('name'));
+  check(Array.isArray(rulers) && rulers.every(isRuler), field('rulers'));
+  check(Array.isArray(blocks) && blocks.every(isBlock), field('blocks'));
+  check(Array.isArray(chains) && chains.every(isPooledChain), field('chains'));
+  check(
+    isObject(segments) && Object.entries(segments).every(([laneId, lines]) => isCount(Number(laneId)) && isSegments(lines)),
+    field('segments'),
+  );
+  check(isObject(view) && isFiniteNumber(view.offsetX) && isFiniteNumber(view.scale) && view.scale > 0, field('view'));
+  return {
+    id,
+    name,
+    rulers,
+    // Blocks saved before they had a pitch, a text, a lyric or a chord get the defaults.
     blocks: blocks.map((block) => ({
       ...block,
       pitch: block.pitch ?? DEFAULT_PITCH,
@@ -96,19 +135,23 @@ export function parseProject(text: string): ProjectDocument {
       chord: block.chord ?? [],
     })),
     chains,
+    segments: segments as Record<number, number[]>,
     view: clampView({ offsetX: view.offsetX, scale: view.scale }),
-  } as ProjectDocument;
-  checkReferences(doc);
-  return doc;
+  };
 }
 
-/** Ruler and lane ids share one counter, blocks and chains have their own. */
-export function nextIds(state: WorkspaceState): { node: number; block: number; chain: number } {
+/**
+ * Ruler and lane ids share one counter, blocks, chains and worksheets have their own. Rulers and chains are a
+ * worksheet's, so a copied worksheet has the same ones; the next ids are above those of all worksheets.
+ */
+export function nextIds(state: WorkspaceState): { node: number; block: number; chain: number; worksheet: number } {
   const next = (ids: number[]) => Math.max(0, ...ids) + 1;
+  const sheets = state.worksheets;
   return {
-    node: next([...state.rulers.map((r) => r.id), ...state.lanes.map((l) => l.id)]),
-    block: next(state.blocks.map((b) => b.id)),
-    chain: next(state.chains.map((c) => c.id)),
+    node: next([...sheets.flatMap((s) => s.rulers.map((r) => r.id)), ...state.lanes.map((l) => l.id)]),
+    block: next(sheets.flatMap((s) => s.blocks.map((b) => b.id))),
+    chain: next(sheets.flatMap((s) => s.chains.map((c) => c.id))),
+    worksheet: next(sheets.map((s) => s.id)),
   };
 }
 
@@ -217,11 +260,23 @@ function check(condition: boolean, field: string): asserts condition {
   if (!condition) throw new Error(`The project's "${field}" is missing or malformed.`);
 }
 
-/** Ids must be unique, the main ruler must be the root of the tree, and blocks must point at existing things. */
-function checkReferences({ rulers, lanes, blocks, chains }: WorkspaceState): void {
+/**
+ * Ids must be unique (block ids in the project, ruler and chain ids in each worksheet, ruler ids also apart from lane
+ * ids), the current worksheet must exist, and each worksheet must be sound (see checkWorksheet).
+ */
+function checkReferences({ lanes, worksheets, currentWorksheetId }: WorkspaceState): void {
+  check(new Set(lanes.map((l) => l.id)).size === lanes.length, 'lanes (duplicate ids)');
+  check(new Set(worksheets.map((s) => s.id)).size === worksheets.length, 'worksheets (duplicate ids)');
+  check(worksheets.some((s) => s.id === currentWorksheetId), 'currentWorksheetId (no such worksheet)');
+  const blockIds = worksheets.flatMap((s) => s.blocks.map((b) => b.id));
+  check(new Set(blockIds).size === blockIds.length, 'blocks (duplicate ids)');
+  for (const sheet of worksheets) checkWorksheet(sheet, lanes);
+}
+
+/** The main ruler must be the root of the tree, and blocks must point at existing lanes and chains. */
+function checkWorksheet({ rulers, blocks, chains }: Worksheet, lanes: StoredLane[]): void {
   const nodeIds = [...rulers.map((r) => r.id), ...lanes.map((l) => l.id)];
   check(new Set(nodeIds).size === nodeIds.length, 'rulers/lanes (duplicate ids)');
-  check(new Set(blocks.map((b) => b.id)).size === blocks.length, 'blocks (duplicate ids)');
   check(new Set(chains.map((c) => c.id)).size === chains.length, 'chains (duplicate ids)');
 
   const byId = new Map(rulers.map((r) => [r.id, r]));

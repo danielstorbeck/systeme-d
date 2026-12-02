@@ -4,11 +4,13 @@ import {
   LEGACY_AUTOSAVE_KEY,
   cleanProjectName,
   dumpFileName,
+  emptyState,
   loadAutosave,
   nextIds,
   parseProject,
   projectFileName,
   projectNameFromFileName,
+  PROJECT_VERSION,
   saveAutosave,
   serializeProject,
   toDocument,
@@ -17,20 +19,38 @@ import {
 import { chainOf } from '../ruler/chains';
 import { addLane } from '../ruler/lanes';
 import { addSubRuler, INITIAL_RULERS, setRatio } from '../ruler/rulers';
+import { emptyWorksheet, storedLanes, type Worksheet } from '../ruler/worksheets';
 
 const rulers = setRatio(addSubRuler(INITIAL_RULERS, 0, 1), 1, { m: 3, n: 2 });
+const blocks = [{ id: 4, laneId: 2, start: 1, end: 5 / 3, chainId: 7, pitch: 64, text: 'la', lyric: 'la', chord: [4, 7] }];
+const chains = [{ id: 7, chain: chainOf(rulers, 1) }];
+const sheet: Worksheet = { id: 1, name: 'Verse', rulers, blocks, chains, segments: { 2: [1.5, 3] }, view: { offsetX: 0.5, scale: 40 } };
+const lanes = storedLanes(addLane([], 2, 1));
 const state: WorkspaceState = {
-  rulers,
-  lanes: addLane([], 2, 1),
+  lanes,
   lanesCreated: 1,
-  blocks: [{ id: 4, laneId: 2, start: 1, end: 5 / 3, chainId: 7, pitch: 64, text: 'la', lyric: 'la', chord: [4, 7] }],
-  chains: [{ id: 7, chain: chainOf(rulers, 1) }],
-  view: { offsetX: 0.5, scale: 40 },
+  worksheets: [sheet, { ...emptyWorksheet(3, 'Chorus', sheet.view), blocks: [{ ...blocks[0], id: 9, chainId: 1 }], chains: [{ id: 1, chain: [] }] }],
+  currentWorksheetId: 3,
 };
 const doc = toDocument('Song', state);
 
 /** A JSON text of the document with one field replaced. */
 const withField = (field: string, value: unknown) => JSON.stringify({ ...doc, [field]: value });
+/** A JSON text of the document with one field of the first worksheet replaced. */
+const withSheetField = (field: string, value: unknown) =>
+  JSON.stringify({ ...doc, worksheets: [{ ...doc.worksheets[0], [field]: value }, doc.worksheets[1]] });
+/** A version 1 document: one set of rulers, blocks and chains, and the segment lines in the lanes. */
+const version1 = {
+  version: 1,
+  name: 'Old',
+  bpm: 90,
+  rulers,
+  lanes: [{ ...lanes[0], segments: [1.5, 3] }],
+  lanesCreated: 1,
+  blocks,
+  chains,
+  view: sheet.view,
+};
 
 class MemoryStorage {
   items = new Map<string, string>();
@@ -61,58 +81,79 @@ describe('project documents', () => {
     expect(() => parseProject('[]')).toThrow(/does not contain a project/);
     expect(() => parseProject(withField('version', 99))).toThrow(/version/);
     expect(() => parseProject(withField('lanes', [{ id: 'x' }]))).toThrow(/"lanes"/);
+    expect(() => parseProject(withField('worksheets', []))).toThrow(/"worksheets"/);
+    expect(() => parseProject(withField('currentWorksheetId', 42))).toThrow(/currentWorksheetId/);
   });
 
-  it('give lanes from projects saved before keys, sounds, volumes and segments existed the defaults', () => {
+  it('open a version 1 project as one worksheet, which takes over the segment lines of the lanes', () => {
+    const parsed = parseProject(JSON.stringify(version1));
+    expect(parsed.version).toBe(PROJECT_VERSION);
+    expect(parsed.lanes).toEqual(lanes);
+    expect(parsed.worksheets).toEqual([{ id: 1, name: 'Sheet 1', rulers, blocks, chains, segments: { 2: [1.5, 3] }, view: sheet.view }]);
+    expect(parsed.currentWorksheetId).toBe(1);
+    expect(() => parseProject(JSON.stringify({ ...version1, blocks: [{ ...blocks[0], pitch: 128 }] }))).toThrow(/"blocks"/);
+  });
+
+  it('give lanes from projects saved before keys, sounds and volumes existed the defaults', () => {
     const parsed = parseProject(withField('lanes', [{ id: 2, name: 'Lane 1' }]));
-    expect(parsed.lanes).toEqual([{ id: 2, name: 'Lane 1', key: 'C', sound: 'sine', volume: 50, segments: [] }]);
-    expect(parseProject(withField('lanes', [{ id: 2, name: 'Lane 1', segments: [1.5, 3] }])).lanes[0].segments).toEqual([1.5, 3]);
-    expect(() => parseProject(withField('lanes', [{ id: 2, name: 'Lane 1', segments: ['x'] }]))).toThrow(/"lanes"/);
+    expect(parsed.lanes).toEqual([{ id: 2, name: 'Lane 1', key: 'C', sound: 'sine', volume: 50 }]);
     expect(() => parseProject(withField('lanes', [{ id: 2, name: 'Lane 1', volume: 101 }]))).toThrow(/"lanes"/);
     expect(() => parseProject(withField('lanes', [{ id: 2, name: 'Lane 1', sound: 'noise' }]))).toThrow(/"lanes"/);
     expect(parseProject(withField('lanes', [{ id: 2, name: 'Lane 1', sound: 'drums' }])).lanes[0].sound).toBe('drums');
     expect(() => parseProject(withField('lanes', [{ id: 2, name: 'Lane 1', key: 'H' }]))).toThrow(/"lanes"/);
   });
 
+  it("keep each worksheet's segment lines and reject broken ones", () => {
+    expect(parseProject(serializeProject(doc)).worksheets[0].segments).toEqual({ 2: [1.5, 3] });
+    expect(() => parseProject(withSheetField('segments', { 2: ['x'] }))).toThrow(/worksheets\[0\]\.segments/);
+  });
+
   it('give blocks from projects saved before pitches existed middle C', () => {
-    const { pitch: _, ...withoutPitch } = state.blocks[0];
-    expect(parseProject(withField('blocks', [withoutPitch])).blocks[0].pitch).toBe(60);
-    expect(() => parseProject(withField('blocks', [{ ...withoutPitch, pitch: 128 }]))).toThrow(/"blocks"/);
+    const { pitch: _, ...withoutPitch } = blocks[0];
+    expect(parseProject(withSheetField('blocks', [withoutPitch])).worksheets[0].blocks[0].pitch).toBe(60);
+    expect(() => parseProject(withSheetField('blocks', [{ ...withoutPitch, pitch: 128 }]))).toThrow(/blocks/);
   });
 
   it('give blocks from projects saved before texts existed "la", and reject texts the voice cannot sing', () => {
-    const { text: _, ...withoutText } = state.blocks[0];
-    expect(parseProject(withField('blocks', [withoutText])).blocks[0].text).toBe('la');
-    expect(parseProject(withField('blocks', [{ ...withoutText, text: 'bO~ Zur' }])).blocks[0].text).toBe('bO~ Zur');
-    expect(() => parseProject(withField('blocks', [{ ...withoutText, text: 'l_a' }]))).toThrow(/"blocks"/);
+    const { text: _, ...withoutText } = blocks[0];
+    expect(parseProject(withSheetField('blocks', [withoutText])).worksheets[0].blocks[0].text).toBe('la');
+    expect(parseProject(withSheetField('blocks', [{ ...withoutText, text: 'bO~ Zur' }])).worksheets[0].blocks[0].text).toBe('bO~ Zur');
+    expect(() => parseProject(withSheetField('blocks', [{ ...withoutText, text: 'l_a' }]))).toThrow(/blocks/);
   });
 
   it('give blocks from projects saved before lyrics existed "la", keep any lyric and reject one that is no text', () => {
-    const { lyric: _, ...withoutLyric } = state.blocks[0];
-    expect(parseProject(withField('blocks', [withoutLyric])).blocks[0].lyric).toBe('la');
-    expect(parseProject(withField('blocks', [{ ...withoutLyric, lyric: 'Grüß Gott!' }])).blocks[0].lyric).toBe('Grüß Gott!');
-    expect(() => parseProject(withField('blocks', [{ ...withoutLyric, lyric: 3 }]))).toThrow(/"blocks"/);
+    const { lyric: _, ...withoutLyric } = blocks[0];
+    expect(parseProject(withSheetField('blocks', [withoutLyric])).worksheets[0].blocks[0].lyric).toBe('la');
+    expect(parseProject(withSheetField('blocks', [{ ...withoutLyric, lyric: 'Grüß Gott!' }])).worksheets[0].blocks[0].lyric).toBe('Grüß Gott!');
+    expect(() => parseProject(withSheetField('blocks', [{ ...withoutLyric, lyric: 3 }]))).toThrow(/blocks/);
   });
 
   it('keep chords, give blocks from projects saved before chords existed none, and reject broken chords', () => {
-    expect(parseProject(serializeProject(doc)).blocks[0].chord).toEqual([4, 7]);
-    const { chord: _, ...withoutChord } = state.blocks[0];
-    expect(parseProject(withField('blocks', [withoutChord])).blocks[0].chord).toEqual([]);
-    expect(() => parseProject(withField('blocks', [{ ...withoutChord, chord: [4.5] }]))).toThrow(/"blocks"/);
-    expect(() => parseProject(withField('blocks', [{ ...withoutChord, chord: '4 7' }]))).toThrow(/"blocks"/);
+    expect(parseProject(serializeProject(doc)).worksheets[0].blocks[0].chord).toEqual([4, 7]);
+    const { chord: _, ...withoutChord } = blocks[0];
+    expect(parseProject(withSheetField('blocks', [withoutChord])).worksheets[0].blocks[0].chord).toEqual([]);
+    expect(() => parseProject(withSheetField('blocks', [{ ...withoutChord, chord: [4.5] }]))).toThrow(/blocks/);
+    expect(() => parseProject(withSheetField('blocks', [{ ...withoutChord, chord: '4 7' }]))).toThrow(/blocks/);
   });
 
   it('reject broken references', () => {
-    expect(() => parseProject(withField('rulers', rulers.slice(1)))).toThrow(/main ruler/);
+    expect(() => parseProject(withSheetField('rulers', rulers.slice(1)))).toThrow(/main ruler/);
     const orphan = { ...rulers[1], parentId: 42 };
-    expect(() => parseProject(withField('rulers', [rulers[0], orphan]))).toThrow(/rulers/);
+    expect(() => parseProject(withSheetField('rulers', [rulers[0], orphan]))).toThrow(/rulers/);
     const cycle = [rulers[0], { ...rulers[1], parentId: 3 }, { ...rulers[1], id: 3, parentId: 1 }];
-    expect(() => parseProject(withField('rulers', cycle))).toThrow(/broken tree/);
-    expect(() => parseProject(withField('chains', []))).toThrow(/unknown lane or chain/);
+    expect(() => parseProject(withSheetField('rulers', cycle))).toThrow(/broken tree/);
+    expect(() => parseProject(withSheetField('chains', []))).toThrow(/unknown lane or chain/);
+    expect(() => parseProject(withSheetField('blocks', [{ ...blocks[0], id: 9 }]))).toThrow(/duplicate ids/);
   });
 
-  it('continue ids after the highest one in use', () => {
-    expect(nextIds(state)).toEqual({ node: 3, block: 5, chain: 8 });
+  it('continue ids after the highest one in use in any worksheet', () => {
+    expect(nextIds(state)).toEqual({ node: 3, block: 10, chain: 8, worksheet: 4 });
+  });
+
+  it('start with one empty worksheet', () => {
+    const empty = emptyState(sheet.view);
+    expect(empty.worksheets).toEqual([emptyWorksheet(1, 'Sheet 1', sheet.view)]);
+    expect(empty.currentWorksheetId).toBe(1);
   });
 });
 

@@ -1,7 +1,8 @@
 /**
  * Modes decide how key strokes are read. The "m" key starts a mode command and the next key names the mode:
  * "m h" sets the help mode, "m e" the extension mode, "m l" the lane mode, "m r" the ruler mode, "m b" the
- * border mode, "m t" the transport mode, "m d" the depeche mode, "m c" the content mode, "m n" the next mode, "m p" the pattern mode.
+ * border mode, "m t" the transport mode, "m d" the depeche mode, "m c" the content mode, "m n" the next mode, "m p" the pattern mode,
+ * "m w" the worksheet mode.
  *
  * The keys of each mode are described here, next to what they do, and the help overlay is made from these
  * descriptions; keep them in step with the code when keys change.
@@ -9,7 +10,7 @@
 
 import { DRUMS, type Drum } from './drums';
 
-export const MODES = ['depeche', 'content', 'help', 'extension', 'lane', 'ruler', 'border', 'transport', 'next', 'pattern'] as const;
+export const MODES = ['depeche', 'content', 'help', 'extension', 'lane', 'ruler', 'border', 'transport', 'next', 'pattern', 'worksheet'] as const;
 export type Mode = (typeof MODES)[number];
 
 export const DEFAULT_MODE: Mode = 'depeche';
@@ -25,6 +26,7 @@ export const MODE_LABELS: Record<Mode, string> = {
   transport: 'Transport',
   next: 'Next',
   pattern: 'Pattern',
+  worksheet: 'Worksheet',
 };
 
 /** The key that follows "m" to set each mode. */
@@ -39,6 +41,7 @@ export const MODE_KEYS: Record<Mode, string> = {
   transport: 't',
   next: 'n',
   pattern: 'p',
+  worksheet: 'w',
 };
 
 /** What each mode is for, in a few words. */
@@ -47,16 +50,17 @@ export const MODE_SUMMARIES: Record<Mode, string> = {
   content: 'move between rectangles and set their pitch, chord, X-SAMPA, lyric and drum by typing',
   help: 'show this overview of the keyboard shortcuts',
   extension: 'resize the highlighted rectangle mark by mark of the selected sub-ruler, into free space, at least one interval wide',
-  lane: 'create, remove, select and move lanes',
+  lane: 'create, remove, select and move lanes; the lanes are the same in all worksheets',
   ruler: 'derive, remove, select and move sub-rulers',
   border: 'mark an interval with two green borders, moved along the marks of the selected ruler',
   transport: 'play, stop and loop, between the borders if they are visible',
   next: 'add rectangles and empty spaces one after the other, to the right of the highlighted rectangle',
-  pattern: 'choose rectangles of some lanes between the borders, copy (or cut) them as a pattern and paste it into empty space, or integrate its rectangles one by one into the empty places among others, or overwrite or trim the rectangles in its way, once or several times in a row',
+  pattern: 'choose rectangles of some lanes between the borders, copy (or cut) them as a pattern and paste it into empty space, or integrate its rectangles one by one into the empty places among others, or overwrite or trim the rectangles in its way, once or several times in a row; a copied pattern can be pasted in another worksheet',
+  worksheet: 'create, copy, rename, delete and go to worksheets. Each has its own sub-rulers, rectangles, segment lines, view, borders and undo history, and is exported on its own; the lanes, the BPM and the mode are shared',
 };
 
 /** The order of the modes in the help overlay: help first. */
-export const HELP_ORDER: Mode[] = ['help', 'extension', 'lane', 'ruler', 'border', 'transport', 'depeche', 'content', 'next', 'pattern'];
+export const HELP_ORDER: Mode[] = ['help', 'worksheet', 'extension', 'lane', 'ruler', 'border', 'transport', 'depeche', 'content', 'next', 'pattern'];
 
 /** What a key does in a mode. Offsets are positive downwards. */
 export type Command =
@@ -98,7 +102,12 @@ export type Command =
   | { action: 'choose'; scope: 'all' | 'lane' | 'one' }
   | { action: 'line'; direction: 'left' | 'right' | 'up' | 'down' }
   | { action: 'highlight'; direction: 'left' | 'right' | 'up' | 'down' }
-  | { action: 'resize'; side: 'left' | 'right'; offset: number };
+  | { action: 'resize'; side: 'left' | 'right'; offset: number }
+  | { action: 'copySheet' }
+  | { action: 'newSheet' }
+  | { action: 'sheetName' }
+  | { action: 'goSheet' }
+  | { action: 'deleteSheet' };
 
 interface Binding {
   key: string;
@@ -344,6 +353,21 @@ const BINDINGS: Record<Mode, Binding[]> = {
       description: 'put the playhead back at the start: the left border, or mark 1 of the main ruler',
     },
     { key: 'l', command: { action: 'loop' }, description: 'turn Loop on or off: at the end, playback starts again at the start' },
+  ],
+  worksheet: [
+    {
+      key: 'c',
+      command: { action: 'copySheet' },
+      description: 'copy the worksheet, with its sub-rulers, rectangles, segment lines, view and borders, and go to the copy, which comes after it',
+    },
+    { key: 'n', command: { action: 'newSheet' }, description: 'create a new empty worksheet after this one, with only the main ruler, and go to it' },
+    { key: 'w', command: { action: 'sheetName' }, description: 'go to the Sheet field to rename the worksheet; Enter or Esc leaves it' },
+    {
+      key: 'g',
+      command: { action: 'goSheet' },
+      description: 'show the list of worksheets: j and k move the selection, Enter goes to the selected worksheet, Esc closes the list',
+    },
+    { key: 'd', command: { action: 'deleteSheet' }, description: 'delete the worksheet, after asking; the last one cannot be deleted' },
   ],
 };
 

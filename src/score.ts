@@ -352,9 +352,9 @@ function laneStaff(lane: Lane, blocks: Block[], bars: Bar[], tempo: string | und
 /**
  * The score of the lanes with blocks, in lane order, as a LilyPond file; undefined if no lane has blocks. Lanes
  * without segment lines take those of the topmost lane that has any. If the staves' bars differ, each staff keeps
- * its own time.
+ * its own time. The title is `name`, with the subtitle under it if one is given.
  */
-export function exportScore(name: string, lanes: Lane[], blocks: Block[], bpm: number): string | undefined {
+export function exportScore(name: string, lanes: Lane[], blocks: Block[], bpm: number, subtitle?: string): string | undefined {
   const used = lanes.filter((lane) => blocks.some((block) => block.laneId === lane.id));
   if (used.length === 0) return undefined;
   const end = blocks.reduce((max, b) => {
@@ -367,7 +367,9 @@ export function exportScore(name: string, lanes: Lane[], blocks: Block[], bpm: n
   const polymetric = barsByLane.some((bars) => key(bars) !== key(barsByLane[0]));
   const tempo = `\\tempo 4 = ${Math.max(1, Math.round(bpm))}`;
 
-  const lines = ['\\version "2.24.0"', '', `\\header {`, `${INDENT}title = ${quote(name)}`, `${INDENT}composer = ${quote('Système D')}`, '}', ''];
+  const lines = ['\\version "2.24.0"', '', `\\header {`, `${INDENT}title = ${quote(name)}`];
+  if (subtitle !== undefined) lines.push(`${INDENT}subtitle = ${quote(subtitle)}`);
+  lines.push(`${INDENT}composer = ${quote('Système D')}`, '}', '');
   // Tuplets are numbered as ratios, e.g. "3:2" for \tuplet 3/2, in every staff.
   lines.push('\\layout {', `${INDENT}\\context { \\Score \\override TupletNumber.text = #tuplet-number::calc-fraction-text }`);
   if (polymetric) {

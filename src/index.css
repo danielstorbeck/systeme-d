@@ -271,7 +271,8 @@ input.ratio-label:focus {
   text-overflow: ellipsis;
 }
 
-.toolbar-input.project-name {
+.toolbar-input.project-name,
+.toolbar-input.sheet-name {
   width: 160px;
 }
 
@@ -422,4 +423,53 @@ input.ratio-label:focus {
 /* Same width for "Play" and "Stop", so the controls after it don't jump. */
 .toolbar-button.play {
   min-width: 64px;
+}
+
+/* The list of worksheets shown by g in worksheet mode, centred over the work. */
+.sheet-picker {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 100;
+  box-sizing: border-box;
+  min-width: 240px;
+  max-width: 80vw;
+  max-height: 60vh;
+  padding: 12px 0;
+  overflow-y: auto;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+}
+
+.sheet-picker h2 {
+  margin: 0 16px 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.sheet-picker ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sheet-picker li {
+  padding: 4px 16px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sheet-picker li.current {
+  font-weight: 600;
+}
+
+.sheet-picker li.selected {
+  background: var(--block-highlight-fill);
+  outline: 1px solid var(--selected);
 }

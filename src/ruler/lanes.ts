@@ -16,9 +16,15 @@ export interface Lane {
   sound: Sound;
   /** Loudness in percent, 0 to 100. */
   volume: number;
-  /** World x of the lines dividing the lane into segments, in order; shown while segmentation is on. */
+  /**
+   * World x of the lines dividing the lane into segments, in order, in the current worksheet; shown while segmentation
+   * is on. Each worksheet keeps its own (see Worksheet.segments).
+   */
   segments: number[];
 }
+
+/** A lane as the project keeps it, shared by all worksheets: without the segment lines, which are a worksheet's. */
+export type StoredLane = Omit<Lane, 'segments'>;
 
 /** A rectangle inside a lane, spanning whole intervals of the ruler that was selected when it was drawn. */
 export interface Block {

@@ -20,6 +20,19 @@ describe('mode commands', () => {
   });
 });
 
+describe('worksheet mode', () => {
+  it('is set with "m w" and copies, creates, renames, goes to and deletes worksheets with c, n, w, g and d', () => {
+    expect(readModeKey(true, 'w')).toMatchObject({ mode: 'worksheet' });
+    expect(MODE_COMMANDS.worksheet).toEqual({
+      c: { action: 'copySheet' },
+      n: { action: 'newSheet' },
+      w: { action: 'sheetName' },
+      g: { action: 'goSheet' },
+      d: { action: 'deleteSheet' },
+    });
+  });
+});
+
 describe('content mode', () => {
   it('is set with "m c", moves the highlight with h, j, k and l and goes to the fields with p and t', () => {
     expect(readModeKey(true, 'c')).toMatchObject({ mode: 'content' });

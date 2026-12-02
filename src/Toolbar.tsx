@@ -73,6 +73,15 @@ interface ToolbarProps {
   onMidiExport: () => void;
   /** Downloads the rectangles as a LilyPond score. */
   onScoreExport: () => void;
+  /** Name of the current worksheet. */
+  sheetName: string;
+  onSheetNameChange: (name: string) => void;
+  /** Adds an empty worksheet after the current one. */
+  onNewSheet: () => void;
+  /** Adds a copy of the current worksheet after it. */
+  onCopySheet: () => void;
+  /** While true, e.g. while the list of worksheets is open, the tool bar leaves the keys alone. */
+  keysTaken: boolean;
 }
 
 /** Highest pitch first, so that up in the list is up in pitch, like rolling the wheel away from you. */
@@ -125,7 +134,15 @@ export function Toolbar({
   onNew,
   onMidiExport,
   onScoreExport,
+  sheetName,
+  onSheetNameChange,
+  onNewSheet,
+  onCopySheet,
+  keysTaken,
 }: ToolbarProps) {
+  const sheetInputRef = useRef<HTMLInputElement>(null);
+  const keysTakenRef = useRef(keysTaken);
+  keysTakenRef.current = keysTaken;
   const [text, setText] = useState('');
   const [invalid, setInvalid] = useState(false);
   const markInputRef = useRef<HTMLInputElement>(null);
@@ -270,6 +287,12 @@ export function Toolbar({
     lyricInputRef.current?.select();
   };
 
+  /** Worksheet mode's w: the Sheet field takes the keys, to rename the worksheet. */
+  const startSheetName = () => {
+    sheetInputRef.current?.focus();
+    sheetInputRef.current?.select();
+  };
+
   /** Sets a mode; going back to the mode before help keeps that mode's state, e.g. the selected lane. */
   const changeMode = (next: Mode, prepare = true) => {
     const left = modeRef.current === 'help' ? modeBeforeHelpRef.current : modeRef.current;
@@ -284,7 +307,8 @@ export function Toolbar({
       active === pitchSelectRef.current ||
       active === chordInputRef.current ||
       active === textInputRef.current ||
-      active === lyricInputRef.current
+      active === lyricInputRef.current ||
+      active === sheetInputRef.current
     ) {
       (active as HTMLElement).blur();
     }
@@ -301,7 +325,7 @@ export function Toolbar({
   // mode (see MODE_COMMANDS).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || keysTakenRef.current) return;
       const target = e.target instanceof Element ? e.target : null;
       const inLetterField =
         target !== markInputRef.current &&
@@ -336,6 +360,7 @@ export function Toolbar({
         else if (command.action === 'pitch') startPitch();
         else if (command.action === 'text') startText();
         else if (command.action === 'lyric') startLyric();
+        else if (command.action === 'sheetName') startSheetName();
         else if (command.action === 'chord') startChord();
         else if (command.action === 'drum') chooseDrum(command.drum);
         else {
@@ -395,6 +420,32 @@ export function Toolbar({
           </select>
         </label>
         {modePending && <span className="mode-pending">m…</span>}
+        <label className="toolbar-field">
+          Sheet:
+          <input
+            ref={sheetInputRef}
+            className="toolbar-input sheet-name"
+            value={sheetName}
+            spellCheck={false}
+            autoComplete="off"
+            title="The name of the worksheet; m w then g lists the worksheets to go to another one"
+            onChange={(e) => onSheetNameChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+            }}
+          />
+        </label>
+        <button type="button" className="toolbar-button" title="Add an empty worksheet after this one and go to it" onClick={onNewSheet}>
+          New sheet
+        </button>
+        <button
+          type="button"
+          className="toolbar-button"
+          title="Copy this worksheet, with its sub-rulers, rectangles and segment lines, and go to the copy"
+          onClick={onCopySheet}
+        >
+          Copy sheet
+        </button>
       </div>
       <div className="toolbar-row">
         <label className="toolbar-field">
@@ -720,7 +771,7 @@ export function Toolbar({
             value={projectName}
             spellCheck={false}
             aria-invalid={nameInvalid}
-            title="File name for saving; the date and time are added when saving"
+            title="File name for saving all worksheets; the date and time are added when saving"
             onChange={(e) => onProjectNameChange(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
@@ -747,7 +798,7 @@ export function Toolbar({
         <button
           type="button"
           className="toolbar-button"
-          title="Download a security copy as dump.<name>.<date_time>.json, then start over with only the main ruler"
+          title="Download a security copy as dump.<name>.<date_time>.json, then start over with one worksheet with only the main ruler"
           onClick={() => {
             onNew();
             setPending(false);
@@ -759,7 +810,7 @@ export function Toolbar({
         <button
           type="button"
           className="toolbar-button"
-          title="Download the rectangles as MIDI files: <name>.<date_time>.all.mid with every lane, then one file per lane"
+          title="Download the worksheet's rectangles as MIDI files: <name>.<sheet>.<date_time>.all.mid with every lane, then one file per lane"
           onClick={onMidiExport}
         >
           Midi export
@@ -767,7 +818,7 @@ export function Toolbar({
         <button
           type="button"
           className="toolbar-button"
-          title="Download the rectangles as a LilyPond score, <name>.<date_time>.ly: a staff per lane, bars from the segmentation"
+          title="Download the worksheet's rectangles as a LilyPond score, <name>.<sheet>.<date_time>.ly: a staff per lane, bars from the segmentation"
           onClick={onScoreExport}
         >
           Score export

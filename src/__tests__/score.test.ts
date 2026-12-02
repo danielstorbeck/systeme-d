@@ -135,6 +135,12 @@ describe('exportScore', () => {
     expect(score).toContain('\\addlyrics { "Ah\\"" "loo" }');
   });
 
+  it('has a subtitle if one is given', () => {
+    const score = exportScore('Verse', [lane(1)], [block(1, 0, 1)], 120, 'Song')!;
+    expect(score).toContain('title = "Verse"\n  subtitle = "Song"\n');
+    expect(exportScore('Verse', [lane(1)], [block(1, 0, 1)], 120)).not.toContain('subtitle');
+  });
+
   it('is named like the project file, with .ly', () => {
     expect(scoreFileName('song', new Date(2026, 10, 13, 9, 5, 7))).toBe('song.2026-11-13_09-05-07.ly');
   });

@@ -21,10 +21,13 @@ import {
   serializeProject,
   toDocument,
   type ProjectDocument,
+  type WorkspaceState,
 } from './project';
-import { RulerWorkspace, type RulerWorkspaceHandle } from './ruler/RulerWorkspace';
+import { RulerWorkspace, type RulerWorkspaceHandle, type WorksheetEntry } from './ruler/RulerWorkspace';
+import { withSegments } from './ruler/worksheets';
 import { Toolbar } from './Toolbar';
-import { DEFAULT_MODE, type Mode } from './modes';
+import { WorksheetPicker } from './WorksheetPicker';
+import { DEFAULT_MODE, type Command, type Mode } from './modes';
 
 /** Changes are written to localStorage this long after the last one. */
 const AUTOSAVE_DELAY_MS = 500;
@@ -49,6 +52,12 @@ function downloadBlob(fileName: string, blob: Blob): void {
 const REVOKE_DELAY_MS = 10_000;
 /** Browsers may drop downloads that start at the same moment, so the MIDI files follow each other at this pace. */
 const DOWNLOAD_SPACING_MS = 250;
+
+/** The worksheet shown, with the lanes as they are in it (with its segment lines). */
+function currentSheet(state: WorkspaceState) {
+  const sheet = state.worksheets.find((s) => s.id === state.currentWorksheetId) ?? state.worksheets[0];
+  return { sheet, lanes: withSegments(state.lanes, sheet.segments) };
+}
 
 export function App() {
   const workspaceRef = useRef<RulerWorkspaceHandle>(null);
@@ -78,6 +87,11 @@ export function App() {
   const [lyric, setLyric] = useState<string | undefined>();
   /** Chord of the highlighted block. */
   const [chord, setChord] = useState<Chord | undefined>();
+  const [worksheets, setWorksheets] = useState<WorksheetEntry[]>([]);
+  const [sheetId, setSheetId] = useState<number | undefined>();
+  const sheetName = worksheets.find((sheet) => sheet.id === sheetId)?.name ?? '';
+  /** The list of worksheets that g in worksheet mode shows. */
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const autosaveNow = useCallback(() => {
     const workspace = workspaceRef.current;
@@ -118,41 +132,59 @@ export function App() {
     download(projectFileName(name, new Date()), toDocument(name, workspace.getState(), bpm));
   };
 
-  /** Downloads the blocks as MIDI files: one with all lanes, then one per lane (see exportMidi). */
+  /** The project's name for file names, and the current worksheet's after it: "<project>.<sheet>". */
+  const exportStem = (worksheetName: string) =>
+    `${cleanProjectName(projectName) ?? NEW_PROJECT_NAME}.${cleanProjectName(worksheetName) ?? 'sheet'}`;
+
+  /** Downloads the current worksheet's blocks as MIDI files: one with all lanes, then one per lane (see exportMidi). */
   const exportMidiFiles = () => {
     const workspace = workspaceRef.current;
     if (!workspace) return;
-    const { lanes, blocks } = workspace.getState();
-    const name = cleanProjectName(projectName) ?? NEW_PROJECT_NAME;
-    const files = exportMidi(name, lanes, blocks, bpm);
+    const { sheet, lanes } = currentSheet(workspace.getState());
+    const files = exportMidi(`${projectName}: ${sheet.name}`, lanes, sheet.blocks, bpm);
     if (files.length === 0) {
-      window.alert('There is nothing to export: no lane has any rectangles.');
+      window.alert('There is nothing to export: no lane of this worksheet has any rectangles.');
       return;
     }
-    const fileNames = midiFileNames(name, files.map((file) => file.label), new Date());
+    const fileNames = midiFileNames(exportStem(sheet.name), files.map((file) => file.label), new Date());
     files.forEach((file, i) => {
       const blob = new Blob([file.bytes], { type: 'audio/midi' });
       window.setTimeout(() => downloadBlob(fileNames[i], blob), i * DOWNLOAD_SPACING_MS);
     });
   };
 
-  /** Downloads the blocks as a LilyPond score, named like the project file but ending in .ly (see exportScore). */
+  /**
+   * Downloads the current worksheet's blocks as a LilyPond score, titled with the worksheet's name under the project's,
+   * named "<project>.<sheet>.<date_time>.ly" (see exportScore).
+   */
   const exportScoreFile = () => {
     const workspace = workspaceRef.current;
     if (!workspace) return;
-    const { lanes, blocks } = workspace.getState();
-    const name = cleanProjectName(projectName) ?? NEW_PROJECT_NAME;
-    const score = exportScore(name, lanes, blocks, bpm);
+    const { sheet, lanes } = currentSheet(workspace.getState());
+    const score = exportScore(sheet.name, lanes, sheet.blocks, bpm, projectName);
     if (score === undefined) {
-      window.alert('There is nothing to export: no lane has any rectangles.');
+      window.alert('There is nothing to export: no lane of this worksheet has any rectangles.');
       return;
     }
-    downloadBlob(scoreFileName(name, new Date()), new Blob([score], { type: 'text/x-lilypond;charset=utf-8' }));
+    downloadBlob(scoreFileName(exportStem(sheet.name), new Date()), new Blob([score], { type: 'text/x-lilypond;charset=utf-8' }));
+  };
+
+  /** Worksheet mode's commands, but w, which the tool bar handles. */
+  const worksheetCommand = (command: Command) => {
+    const workspace = workspaceRef.current;
+    if (!workspace) return;
+    if (command.action === 'newSheet') workspace.newWorksheet();
+    else if (command.action === 'copySheet') workspace.copyWorksheet();
+    else if (command.action === 'goSheet') setPickerOpen(true);
+    else if (command.action === 'deleteSheet') {
+      if (worksheets.length <= 1) window.alert('The last worksheet cannot be deleted.');
+      else if (window.confirm(`Delete the worksheet "${sheetName}"? This cannot be undone.`)) workspace.deleteWorksheet();
+    }
   };
 
   /**
    * Starts over: first downloads a security copy of the current work as dump.<name>.<date_time>.json (always, even
-   * right after saving), then keeps only the main ruler, zoomed so that marks 1 to 7 fill the width, with looping and segmentation off, the default speed and
+   * right after saving), then keeps one worksheet with only the main ruler, zoomed so that marks 1 to 7 fill the width, with looping and segmentation off, the default speed and
    * the name "unnamed". The tool bar sets depeche mode.
    */
   const startNew = () => {
@@ -161,7 +193,7 @@ export function App() {
     const state = workspace.getState();
     const name = cleanProjectName(projectName) ?? NEW_PROJECT_NAME;
     download(dumpFileName(name, new Date()), toDocument(name, state, bpm));
-    workspace.loadState(emptyState(state.view));
+    workspace.loadState(emptyState(currentSheet(state).sheet.view));
     workspace.showFirstMarks(NEW_PROJECT_MARK_COUNT);
     setLoop(false);
     setSegmentation(false);
@@ -194,6 +226,10 @@ export function App() {
         mode={mode}
         segmentation={segmentation}
         onPlayingChange={setPlaying}
+        onWorksheetsChange={(list, id) => {
+          setWorksheets(list);
+          setSheetId(id);
+        }}
         onSelectedLaneChange={(lane) => {
           setLaneKey(lane?.key);
           setLaneSound(lane?.sound);
@@ -223,7 +259,11 @@ export function App() {
         onModeChange={setMode}
         onModeEnter={(mode) => workspaceRef.current?.enterMode(mode)}
         onModeLeave={(mode) => workspaceRef.current?.leaveMode(mode)}
-        onCommand={(mode, command) => workspaceRef.current?.runCommand(mode, command)}
+        onCommand={(mode, command) => {
+          if (mode !== 'worksheet') return workspaceRef.current?.runCommand(mode, command);
+          worksheetCommand(command);
+          return undefined;
+        }}
         onPitchDone={() => workspaceRef.current?.finishNext()}
         blockId={blockId}
         laneKey={laneKey}
@@ -247,7 +287,23 @@ export function App() {
         onNew={startNew}
         onMidiExport={exportMidiFiles}
         onScoreExport={exportScoreFile}
+        sheetName={sheetName}
+        onSheetNameChange={(name) => workspaceRef.current?.renameWorksheet(name)}
+        onNewSheet={() => workspaceRef.current?.newWorksheet()}
+        onCopySheet={() => workspaceRef.current?.copyWorksheet()}
+        keysTaken={pickerOpen}
       />
+      {pickerOpen && sheetId !== undefined && (
+        <WorksheetPicker
+          worksheets={worksheets}
+          currentId={sheetId}
+          onPick={(id) => {
+            setPickerOpen(false);
+            workspaceRef.current?.switchWorksheet(id);
+          }}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
     </main>
   );
 }
