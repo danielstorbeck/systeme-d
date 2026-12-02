@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HELP_ORDER, MODE_COMMANDS, MODE_KEYS, MODES, modeHelp, readModeKey } from '../modes';
+import { HELP_ORDER, isOverlayMode, MODE_COMMANDS, MODE_KEYS, MODES, modeHelp, readModeKey } from '../modes';
 
 describe('mode commands', () => {
   it('reads "m" and then the mode key', () => {
@@ -17,6 +17,16 @@ describe('mode commands', () => {
   it('leaves other keys alone', () => {
     expect(readModeKey(false, 'g')).toEqual({ pending: false, consumed: false });
     expect(readModeKey(false, '5')).toEqual({ pending: false, consumed: false });
+  });
+});
+
+describe('about mode', () => {
+  it('is set with "m a", shows a box over the work like help mode, and Esc goes back', () => {
+    expect(readModeKey(true, 'a')).toMatchObject({ mode: 'about' });
+    expect(MODE_COMMANDS.about).toEqual({ escape: { action: 'leave' } });
+    expect(isOverlayMode('about')).toBe(true);
+    expect(isOverlayMode('help')).toBe(true);
+    expect(isOverlayMode('depeche')).toBe(false);
   });
 });
 

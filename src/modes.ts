@@ -2,7 +2,7 @@
  * Modes decide how key strokes are read. The "m" key starts a mode command and the next key names the mode:
  * "m h" sets the help mode, "m e" the extension mode, "m l" the lane mode, "m r" the ruler mode, "m b" the
  * border mode, "m t" the transport mode, "m d" the depeche mode, "m c" the content mode, "m n" the next mode, "m p" the pattern mode,
- * "m w" the worksheet mode.
+ * "m w" the worksheet mode, "m a" the about mode.
  *
  * The keys of each mode are described here, next to what they do, and the help overlay is made from these
  * descriptions; keep them in step with the code when keys change.
@@ -10,7 +10,7 @@
 
 import { DRUMS, type Drum } from './drums';
 
-export const MODES = ['depeche', 'content', 'help', 'extension', 'lane', 'ruler', 'border', 'transport', 'next', 'pattern', 'worksheet'] as const;
+export const MODES = ['depeche', 'content', 'help', 'extension', 'lane', 'ruler', 'border', 'transport', 'next', 'pattern', 'worksheet', 'about'] as const;
 export type Mode = (typeof MODES)[number];
 
 export const DEFAULT_MODE: Mode = 'depeche';
@@ -27,6 +27,7 @@ export const MODE_LABELS: Record<Mode, string> = {
   next: 'Next',
   pattern: 'Pattern',
   worksheet: 'Worksheet',
+  about: 'About',
 };
 
 /** The key that follows "m" to set each mode. */
@@ -42,6 +43,7 @@ export const MODE_KEYS: Record<Mode, string> = {
   next: 'n',
   pattern: 'p',
   worksheet: 'w',
+  about: 'a',
 };
 
 /** What each mode is for, in a few words. */
@@ -49,6 +51,7 @@ export const MODE_SUMMARIES: Record<Mode, string> = {
   depeche: 'the everyday mode; keys work on the highlighted rectangle and the Mark field, and copy and paste rectangles',
   content: 'move between rectangles and set their pitch, chord, X-SAMPA, lyric and drum by typing',
   help: 'show this overview of the keyboard shortcuts',
+  about: 'show what Système D is and who brings it to you',
   extension: 'resize the highlighted rectangle mark by mark of the selected sub-ruler, into free space, at least one interval wide',
   lane: 'create, remove, select and move lanes; the lanes are the same in all worksheets',
   ruler: 'derive, remove, select and move sub-rulers',
@@ -59,8 +62,12 @@ export const MODE_SUMMARIES: Record<Mode, string> = {
   worksheet: 'create, copy, rename, delete and go to worksheets. Each has its own sub-rulers, rectangles, segment lines, view, borders and undo history, and is exported on its own; the lanes, the BPM and the mode are shared',
 };
 
+/** Help and about mode show a box over the work; leaving them goes back to the mode before, as it was. */
+export const OVERLAY_MODES: readonly Mode[] = ['help', 'about'];
+export const isOverlayMode = (mode: Mode) => OVERLAY_MODES.includes(mode);
+
 /** The order of the modes in the help overlay: help first. */
-export const HELP_ORDER: Mode[] = ['help', 'worksheet', 'extension', 'lane', 'ruler', 'border', 'transport', 'depeche', 'content', 'next', 'pattern'];
+export const HELP_ORDER: Mode[] = ['help', 'about', 'worksheet', 'extension', 'lane', 'ruler', 'border', 'transport', 'depeche', 'content', 'next', 'pattern'];
 
 /** What a key does in a mode. Offsets are positive downwards. */
 export type Command =
@@ -316,6 +323,7 @@ const BINDINGS: Record<Mode, Binding[]> = {
     { key: 'k', command: { action: 'scroll', offset: -1 }, description: 'scroll up' },
     { key: 'Esc', command: { action: 'leave' }, description: 'close the overview and go back to the previous mode' },
   ],
+  about: [{ key: 'Esc', command: { action: 'leave' }, description: 'close the about box and go back to the previous mode' }],
   extension: [
     { key: 's', command: { action: 'resize', side: 'left', offset: -1 }, description: 'move the left edge of the highlighted rectangle to the previous mark of the selected ruler' },
     { key: 'g', command: { action: 'resize', side: 'left', offset: 1 }, description: 'move the left edge of the highlighted rectangle to the next mark of the selected ruler' },

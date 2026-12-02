@@ -473,3 +473,34 @@ input.ratio-label:focus {
   background: var(--block-highlight-fill);
   outline: 1px solid var(--selected);
 }
+
+/* The box of about mode, centred over the work: the picture, and a line under it. */
+.about-overlay {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 100;
+  box-sizing: border-box;
+  max-width: 90vw;
+  padding: 16px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink);
+  text-align: center;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+}
+
+.about-overlay img {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 0 auto;
+  border-radius: 4px;
+}
+
+.about-overlay p {
+  margin: 12px 0 0;
+  font-size: 16px;
+}

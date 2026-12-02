@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { DRUMS, drumFor, type Drum } from './drums';
-import { DEFAULT_MODE, isMode, MODE_COMMANDS, type Command, MODE_KEYS, MODE_LABELS, MODES, readModeKey, type Mode } from './modes';
+import { DEFAULT_MODE, isMode, isOverlayMode, MODE_COMMANDS, type Command, MODE_KEYS, MODE_LABELS, MODES, readModeKey, type Mode } from './modes';
 import { isKey, MAJOR_KEYS, MINOR_KEYS, type Key } from './keys';
 import { MAX_PITCH, MIN_PITCH, parsePitch, pitchName } from './pitch';
 import { MAX_BPM, MIN_BPM, parseBpm } from './playback';
@@ -10,6 +10,7 @@ import { formatChord, parseChord, type Chord } from './chord';
 import { isSound, isWaveform, SOUND_LABELS, SOUNDS, type Sound } from './sound';
 import { FIRST_MARK } from './ruler/viewport';
 import { HelpOverlay } from './HelpOverlay';
+import { AboutOverlay } from './AboutOverlay';
 
 /** How far j and k scroll the help overlay. */
 const HELP_SCROLL_STEP_PX = 60;
@@ -154,7 +155,7 @@ export function Toolbar({
   const modeRef = useRef(mode);
   const modePendingRef = useRef(modePending);
   const helpRef = useRef<HTMLDivElement>(null);
-  /** The mode before help mode, which Escape goes back to. */
+  /** The mode before help or about mode, which Escape goes back to. */
   const modeBeforeHelpRef = useRef<Mode>(DEFAULT_MODE);
   const onCommandRef = useRef(onCommand);
   onCommandRef.current = onCommand;
@@ -293,11 +294,11 @@ export function Toolbar({
     sheetInputRef.current?.select();
   };
 
-  /** Sets a mode; going back to the mode before help keeps that mode's state, e.g. the selected lane. */
+  /** Sets a mode; going back to the mode before help or about keeps that mode's state, e.g. the selected lane. */
   const changeMode = (next: Mode, prepare = true) => {
-    const left = modeRef.current === 'help' ? modeBeforeHelpRef.current : modeRef.current;
-    if (next !== 'help' && next !== left) onModeLeave(left);
-    if (next === 'help' && modeRef.current !== 'help') modeBeforeHelpRef.current = modeRef.current;
+    const left = isOverlayMode(modeRef.current) ? modeBeforeHelpRef.current : modeRef.current;
+    if (!isOverlayMode(next) && next !== left) onModeLeave(left);
+    if (isOverlayMode(next) && !isOverlayMode(modeRef.current)) modeBeforeHelpRef.current = modeRef.current;
     modeRef.current = next;
     setMode(next);
     onModeChange(next);
@@ -370,8 +371,8 @@ export function Toolbar({
         }
         return;
       }
-      // While the overview is open, other keys don't change the work behind it.
-      if (modeRef.current === 'help' && !inLetterField && (e.key.length === 1 || e.key.startsWith('Arrow'))) {
+      // While the overview or the about box is open, other keys don't change the work behind it.
+      if (isOverlayMode(modeRef.current) && !inLetterField && (e.key.length === 1 || e.key.startsWith('Arrow'))) {
         e.preventDefault();
         e.stopPropagation();
       }
@@ -401,6 +402,7 @@ export function Toolbar({
   return (
     <footer className="toolbar">
       {mode === 'help' && <HelpOverlay ref={helpRef} />}
+      {mode === 'about' && <AboutOverlay />}
       <div className="toolbar-row">
         <label className="toolbar-field">
           Mode:
