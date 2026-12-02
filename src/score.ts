@@ -368,17 +368,17 @@ export function exportScore(name: string, lanes: Lane[], blocks: Block[], bpm: n
   const tempo = `\\tempo 4 = ${Math.max(1, Math.round(bpm))}`;
 
   const lines = ['\\version "2.24.0"', '', `\\header {`, `${INDENT}title = ${quote(name)}`, `${INDENT}composer = ${quote('Système D')}`, '}', ''];
+  // Tuplets are numbered as ratios, e.g. "3:2" for \tuplet 3/2, in every staff.
+  lines.push('\\layout {', `${INDENT}\\context { \\Score \\override TupletNumber.text = #tuplet-number::calc-fraction-text }`);
   if (polymetric) {
     // Each staff counts its own bars.
     lines.push(
-      '\\layout {',
       `${INDENT}\\context { \\Score \\remove "Timing_translator" \\remove "Default_bar_line_engraver" }`,
       `${INDENT}\\context { \\Staff \\consists "Timing_translator" \\consists "Default_bar_line_engraver" }`,
       `${INDENT}\\context { \\DrumStaff \\consists "Timing_translator" \\consists "Default_bar_line_engraver" }`,
-      '}',
-      '',
     );
   }
+  lines.push('}', '');
   lines.push('<<');
   used.forEach((lane, i) => lines.push(...laneStaff(lane, blocks, barsByLane[i], i === 0 ? tempo : undefined)));
   lines.push('>>', '');

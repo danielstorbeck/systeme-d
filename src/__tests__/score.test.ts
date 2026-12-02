@@ -104,6 +104,11 @@ describe('exportScore', () => {
     expect(music(nested)).toEqual(["\\tuplet 3/2 { c'2 \\tuplet 5/4 { c'8 c'8 c'8 c'8 c'8 } c'2 } |"]);
   });
 
+  it('numbers tuplets as ratios, e.g. 3:2', () => {
+    const score = exportScore('r', [lane(1)], [block(1, 0, 1)], 120)!;
+    expect(score).toContain('\\context { \\Score \\override TupletNumber.text = #tuplet-number::calc-fraction-text }');
+  });
+
   it('follows the segmentation, giving each staff its own time where the bars differ', () => {
     const score = exportScore('s', [lane(1, { segments: [1.75] }), lane(2)], [block(1, 0, 1.5), block(2, 0, 0.5)], 120)!;
     expect(score).toContain('\\time 3/4');
