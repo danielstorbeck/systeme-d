@@ -50,7 +50,7 @@ export const MODE_KEYS: Record<Mode, string> = {
 export const MODE_SUMMARIES: Record<Mode, string> = {
   depeche: 'the everyday mode; keys work on the highlighted rectangle and the Mark field, and copy and paste rectangles',
   content: 'move between rectangles and set their pitch, chord, X-SAMPA, lyric and drum by typing',
-  help: 'show this overview of the keyboard shortcuts',
+  help: 'show this overview of the keyboard shortcuts (the Help button shows it too)',
   about: 'show what Système D is and who brings it to you',
   extension: 'resize the highlighted rectangle mark by mark of the selected sub-ruler, into free space, at least one interval wide',
   lane: 'create, remove, select and move lanes; the lanes are the same in all worksheets',

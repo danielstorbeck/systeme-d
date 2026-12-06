@@ -48,7 +48,7 @@ export function VolumeLabel({ volume, laneName, onStep, style }: VolumeLabelProp
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={volume}
-      title={`Volume of ${laneName}; roll the mouse wheel to change it`}
+      data-help={`Volume of ${laneName}; roll the mouse wheel to change it`}
     >
       {volume}%
     </div>

@@ -11,6 +11,7 @@ import { isSound, isWaveform, SOUND_LABELS, SOUNDS, type Sound } from './sound';
 import { FIRST_MARK } from './ruler/viewport';
 import { HelpOverlay } from './HelpOverlay';
 import { AboutOverlay } from './AboutOverlay';
+import { useHoverHelp } from './hoverHelp';
 
 /** How far j and k scroll the help overlay. */
 const HELP_SCROLL_STEP_PX = 60;
@@ -144,6 +145,8 @@ export function Toolbar({
   const sheetInputRef = useRef<HTMLInputElement>(null);
   const keysTakenRef = useRef(keysTaken);
   keysTakenRef.current = keysTaken;
+  /** The explanation of the element under the mouse pointer, shown in the help window. */
+  const hoverHelp = useHoverHelp();
   const [text, setText] = useState('');
   const [invalid, setInvalid] = useState(false);
   const markInputRef = useRef<HTMLInputElement>(null);
@@ -403,13 +406,15 @@ export function Toolbar({
     <footer className="toolbar">
       {mode === 'help' && <HelpOverlay ref={helpRef} />}
       {mode === 'about' && <AboutOverlay />}
-      <div className="toolbar-row">
-        <label className="toolbar-field">
+      {/* Five rows, each a row label and its controls, snapped to a grid of 20 columns: rows of five take 4 columns per control, rows of four take 5. */}
+      <div className="toolbar-grid">
+        <span className="toolbar-row-label">Misc:</span>
+        <label className="toolbar-field toolbar-cell span-4">
           Mode:
           <select
             className={modePending ? 'toolbar-select mode pending' : 'toolbar-select mode'}
             value={mode}
-            title={`How key strokes are read. Type m and then ${MODES.map((m) => `${MODE_KEYS[m]} for ${MODE_LABELS[m]}`).join(', ')}`}
+            data-help={`How key strokes are read. Type m and then ${MODES.map((m) => `${MODE_KEYS[m]} for ${MODE_LABELS[m]}`).join(', ')}`}
             onChange={(e) => {
               if (isMode(e.target.value)) changeMode(e.target.value);
             }}
@@ -420,37 +425,9 @@ export function Toolbar({
               </option>
             ))}
           </select>
+          {modePending && <span className="mode-pending">m…</span>}
         </label>
-        {modePending && <span className="mode-pending">m…</span>}
-        <label className="toolbar-field">
-          Sheet:
-          <input
-            ref={sheetInputRef}
-            className="toolbar-input sheet-name"
-            value={sheetName}
-            spellCheck={false}
-            autoComplete="off"
-            title="The name of the worksheet; m w then g lists the worksheets to go to another one"
-            onChange={(e) => onSheetNameChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
-            }}
-          />
-        </label>
-        <button type="button" className="toolbar-button" title="Add an empty worksheet after this one and go to it" onClick={onNewSheet}>
-          New sheet
-        </button>
-        <button
-          type="button"
-          className="toolbar-button"
-          title="Copy this worksheet, with its sub-rulers, rectangles and segment lines, and go to the copy"
-          onClick={onCopySheet}
-        >
-          Copy sheet
-        </button>
-      </div>
-      <div className="toolbar-row">
-        <label className="toolbar-field">
+        <label className="toolbar-field toolbar-cell span-4">
           Mark:
           <input
             ref={markInputRef}
@@ -459,7 +436,7 @@ export function Toolbar({
             inputMode="numeric"
             spellCheck={false}
             aria-invalid={invalid}
-            title="Press Enter to scroll this main-ruler mark to the left end"
+            data-help="Press Enter to scroll this main-ruler mark to the left end"
             onFocus={() => setMarkFocused(true)}
             onBlur={() => setMarkFocused(false)}
             onChange={(e) => {
@@ -482,25 +459,25 @@ export function Toolbar({
         </label>
         <button
           type="button"
-          className="toolbar-button play"
-          title={playing ? 'Stop playback' : 'Play from the mark in the Mark field, or from mark 1 if it is empty'}
+          className="toolbar-button play toolbar-cell span-4"
+          data-help={playing ? 'Stop playback' : 'Play from the mark in the Mark field, or from mark 1 if it is empty'}
           onClick={playing ? onStop : play}
         >
           {playing ? 'Stop' : 'Play'}
         </button>
-        <label className="toolbar-field">
+        <label className="toolbar-field toolbar-cell span-4">
           Loop:
           <select
             className="toolbar-select"
             value={loop ? 'on' : 'off'}
-            title="At the end, playback starts again at its start (l in transport mode toggles this)"
+            data-help="At the end, playback starts again at its start (l in transport mode toggles this)"
             onChange={(e) => onLoopChange(e.target.value === 'on')}
           >
             <option value="on">On</option>
             <option value="off">Off</option>
           </select>
         </label>
-        <label className="toolbar-field">
+        <label className="toolbar-field toolbar-cell span-4">
           BPM:
           <input
             className={bpmInvalid ? 'toolbar-input bpm invalid' : 'toolbar-input bpm'}
@@ -508,7 +485,7 @@ export function Toolbar({
             inputMode="decimal"
             spellCheck={false}
             aria-invalid={bpmInvalid}
-            title={`Playback speed in beats per minute (${MIN_BPM}–${MAX_BPM}); a beat is a quarter of a main-ruler interval`}
+            data-help={`Playback speed in beats per minute (${MIN_BPM}–${MAX_BPM}); a beat is a quarter of a main-ruler interval`}
             onChange={(e) => {
               setBpmText(e.target.value);
               const value = parseBpm(e.target.value);
@@ -520,10 +497,8 @@ export function Toolbar({
             onBlur={() => setBpmText(String(bpm))}
           />
         </label>
-      </div>
-      {/* Rectangle fields above the lane fields; both act on what is selected in the workspace. */}
-      <div className="toolbar-row">
-        <label className="toolbar-field">
+        <span className="toolbar-row-label">Rectangles:</span>
+        <label className="toolbar-field toolbar-cell span-5">
           Pitch:
           {pitchEntry !== null ? (
             <input
@@ -534,7 +509,7 @@ export function Toolbar({
               autoComplete="off"
               placeholder={pitch === undefined ? '' : pitchName(pitch, pitchKey).replace(' ', '')}
               aria-invalid={pitchEntryInvalid}
-              title="Type <octave><letter><accidental>, e.g. 5a# or 3bb, and press Enter; Enter alone or Esc keeps the pitch shown"
+              data-help="Type <octave><letter><accidental>, e.g. 5a# or 3bb, and press Enter; Enter alone or Esc keeps the pitch shown"
               onChange={(e) => {
                 setPitchEntry(e.target.value);
                 setPitchEntryInvalid(false);
@@ -566,7 +541,7 @@ export function Toolbar({
             className={pitchClasses}
             value={pitch === undefined ? '' : drums ? (drumEntry ?? drumFor(pitch).pitch) : pitch}
             disabled={pitch === undefined}
-            title={
+            data-help={
               pitch === undefined
                 ? 'Click a rectangle, or roll the mouse wheel over it, to set its pitch'
                 : drumEntry !== null
@@ -594,7 +569,7 @@ export function Toolbar({
             {pitch === undefined && <option value="">–</option>}
             {drums
               ? DRUMS.map((drum) => (
-                  <option key={drum.pitch} value={drum.pitch} title={drum.label}>
+                  <option key={drum.pitch} value={drum.pitch} data-help={drum.label}>
                     {drum.name}
                   </option>
                 ))
@@ -606,7 +581,7 @@ export function Toolbar({
           </select>
           )}
         </label>
-        <label className="toolbar-field">
+        <label className="toolbar-field toolbar-cell span-5">
           Chord:
           <input
             ref={chordInputRef}
@@ -617,7 +592,7 @@ export function Toolbar({
             autoComplete="off"
             placeholder={chordEditable ? 'e.g. 4 7' : ''}
             aria-invalid={chordInvalid}
-            title={
+            data-help={
               chordEditable
                 ? 'Notes played with the pitch of the highlighted rectangle, in semitones above it, separated by spaces: 4 7 is a major chord, 3 7 a minor one'
                 : 'Highlight a rectangle in a lane with a waveform sound (sine, triangle, square, sawtooth) to give it a chord'
@@ -637,7 +612,7 @@ export function Toolbar({
             }}
           />
         </label>
-        <label className="toolbar-field">
+        <label className="toolbar-field toolbar-cell span-5">
           X-SAMPA:
           <input
             ref={textInputRef}
@@ -647,7 +622,7 @@ export function Toolbar({
             spellCheck={false}
             autoComplete="off"
             aria-invalid={textInvalid}
-            title={
+            data-help={
               textEditable
                 ? 'What the highlighted rectangle sings, in X-SAMPA: pulmonic consonants and vowels, "~" after a vowel nasalizes it'
                 : 'Highlight a rectangle in a Voice lane to edit what it sings'
@@ -666,7 +641,7 @@ export function Toolbar({
             }}
           />
         </label>
-        <label className="toolbar-field">
+        <label className="toolbar-field toolbar-cell span-5">
           Lyric:
           <input
             ref={lyricInputRef}
@@ -674,7 +649,7 @@ export function Toolbar({
             value={textEditable ? lyricDraft : ''}
             disabled={!textEditable}
             autoComplete="off"
-            title={
+            data-help={
               textEditable
                 ? 'The lyric of the highlighted rectangle, in the normal spelling of its language; it is not sung, but the MIDI and LilyPond exports take it'
                 : 'Highlight a rectangle in a Voice lane to edit its lyric'
@@ -693,18 +668,17 @@ export function Toolbar({
             }}
           />
         </label>
-      </div>
-      <div className="toolbar-row">
-        <button type="button" className="toolbar-button" onClick={onNewLane}>
+        <span className="toolbar-row-label">Lanes:</span>
+        <button type="button" className="toolbar-button toolbar-cell span-5" data-help="Add a lane below the others, in every worksheet" onClick={onNewLane}>
           New lane
         </button>
-        <label className="toolbar-field">
+        <label className="toolbar-field toolbar-cell span-5">
           Key:
           <select
             className="toolbar-select"
             value={laneKey ?? ''}
             disabled={keyless}
-            title={
+            data-help={
               laneKey === undefined
                 ? 'Click a lane name to select a lane'
                 : laneSound === 'drums'
@@ -732,13 +706,13 @@ export function Toolbar({
             </optgroup>
           </select>
         </label>
-        <label className="toolbar-field">
+        <label className="toolbar-field toolbar-cell span-5">
           Sound:
           <select
             className="toolbar-select"
             value={laneSound ?? ''}
             disabled={laneSound === undefined}
-            title={laneSound === undefined ? 'Click a lane name to select a lane' : 'Sound of the selected lane'}
+            data-help={laneSound === undefined ? 'Click a lane name to select a lane' : 'Sound of the selected lane'}
             onChange={(e) => {
               if (isSound(e.target.value)) onSoundChange(e.target.value);
             }}
@@ -753,9 +727,9 @@ export function Toolbar({
         </label>
         <button
           type="button"
-          className={segmentation ? 'toolbar-button toggle on' : 'toolbar-button toggle'}
+          className={segmentation ? 'toolbar-button toggle on toolbar-cell span-5' : 'toolbar-button toggle toolbar-cell span-5'}
           aria-pressed={segmentation}
-          title={
+          data-help={
             segmentation
               ? 'Hide the segment lines above the lanes'
               : 'Show segment lines above the lanes: click there to set a line on a mark of a ruler with a lighter background, click a line to remove it'
@@ -764,16 +738,58 @@ export function Toolbar({
         >
           Segmentation
         </button>
-      </div>
-      <div className="toolbar-row">
-        <label className="toolbar-field">
-          Project:
+        <span className="toolbar-row-label">Sheet:</span>
+        <label className="toolbar-field toolbar-cell span-4">
+          Name:
+          <input
+            ref={sheetInputRef}
+            className="toolbar-input sheet-name"
+            value={sheetName}
+            spellCheck={false}
+            autoComplete="off"
+            data-help="The name of the worksheet; m w then g lists the worksheets to go to another one"
+            onChange={(e) => onSheetNameChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+            }}
+          />
+        </label>
+        <button type="button" className="toolbar-button toolbar-cell span-4" data-help="Add an empty worksheet after this one and go to it" onClick={onNewSheet}>
+          New sheet
+        </button>
+        <button
+          type="button"
+          className="toolbar-button toolbar-cell span-4"
+          data-help="Copy this worksheet, with its sub-rulers, rectangles and segment lines, and go to the copy"
+          onClick={onCopySheet}
+        >
+          Copy sheet
+        </button>
+        <button
+          type="button"
+          className="toolbar-button toolbar-cell span-4"
+          data-help="Download the worksheet's rectangles as MIDI files: <name>.<sheet>.<date_time>.all.mid with every lane, then one file per lane"
+          onClick={onMidiExport}
+        >
+          Midi export
+        </button>
+        <button
+          type="button"
+          className="toolbar-button toolbar-cell span-4"
+          data-help="Download the worksheet's rectangles as a LilyPond score, <name>.<sheet>.<date_time>.ly: a staff per lane, bars from the segmentation"
+          onClick={onScoreExport}
+        >
+          Score export
+        </button>
+        <span className="toolbar-row-label">Project:</span>
+        <label className="toolbar-field toolbar-cell span-4">
+          Name:
           <input
             className={nameInvalid ? 'toolbar-input project-name invalid' : 'toolbar-input project-name'}
             value={projectName}
             spellCheck={false}
             aria-invalid={nameInvalid}
-            title="File name for saving all worksheets; the date and time are added when saving"
+            data-help="File name for saving all worksheets; the date and time are added when saving"
             onChange={(e) => onProjectNameChange(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
@@ -782,25 +798,25 @@ export function Toolbar({
         </label>
         <button
           type="button"
-          className="toolbar-button"
+          className="toolbar-button toolbar-cell span-4"
           disabled={nameInvalid}
-          title="Download the project as <name>.<date_time>.json"
+          data-help="Download the project as <name>.<date_time>.json"
           onClick={onSave}
         >
           Save
         </button>
         <button
           type="button"
-          className="toolbar-button"
-          title="Open a project file, replacing the current work"
+          className="toolbar-button toolbar-cell span-4"
+          data-help="Open a project file, replacing the current work"
           onClick={() => fileInputRef.current?.click()}
         >
           Open…
         </button>
         <button
           type="button"
-          className="toolbar-button"
-          title="Download a security copy as dump.<name>.<date_time>.json, then start over with one worksheet with only the main ruler"
+          className="toolbar-button toolbar-cell span-4"
+          data-help="Download a security copy as dump.<name>.<date_time>.json, then start over with one worksheet with only the main ruler"
           onClick={() => {
             onNew();
             setPending(false);
@@ -811,19 +827,15 @@ export function Toolbar({
         </button>
         <button
           type="button"
-          className="toolbar-button"
-          title="Download the worksheet's rectangles as MIDI files: <name>.<sheet>.<date_time>.all.mid with every lane, then one file per lane"
-          onClick={onMidiExport}
+          className="toolbar-button toolbar-cell span-4"
+          data-help="Show the overview of the keyboard shortcuts, like m h; Esc closes it"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            setPending(false);
+            changeMode('help');
+          }}
         >
-          Midi export
-        </button>
-        <button
-          type="button"
-          className="toolbar-button"
-          title="Download the worksheet's rectangles as a LilyPond score, <name>.<sheet>.<date_time>.ly: a staff per lane, bars from the segmentation"
-          onClick={onScoreExport}
-        >
-          Score export
+          Help
         </button>
         <input
           ref={fileInputRef}
@@ -837,8 +849,34 @@ export function Toolbar({
             if (file) onOpen(file);
           }}
         />
-        <p className="hint">m h: keyboard shortcuts · Drag or scroll to move · Hold a rectangle to hear it · Wheel over a rectangle changes its pitch · Ctrl + wheel or pinch to zoom · Ctrl + drag moves a sub-ruler · + derives a sub-ruler</p>
       </div>
+      {/* The help window: the explanation of the element under the mouse pointer, else how to find help. */}
+      <aside className="toolbar-help" aria-live="polite">
+        {hoverHelp !== undefined ? (
+          <p className="hint">{hoverHelp}</p>
+        ) : (
+          <>
+            <p className="hint">Press the &quot;Help&quot; button or type &quot;m&quot; and then &quot;h&quot; to explain the keyboard commands.</p>
+            <p className="hint">Move the mouse pointer over any UI element to display an explanation here.</p>
+            <p className="hint">With the mouse:</p>
+            <ul className="hint">
+              <li>Drag, or roll the wheel, to move along the rulers.</li>
+              <li>Click a ruler to select it.</li>
+              <li>Press in a lane and drag to draw a rectangle over the intervals of the selected ruler.</li>
+              <li>Click a rectangle to highlight it; hold the button down on it to hear it.</li>
+              <li>Roll the wheel over a rectangle to change its pitch.</li>
+              <li>Click a lane name to select the lane; roll the wheel over its volume to change it.</li>
+              <li>With &quot;Segmentation&quot; on, click above a lane to set or remove a segment line.</li>
+            </ul>
+            <p className="hint">With mouse and keyboard:</p>
+            <ul className="hint">
+              <li>Ctrl + wheel, or pinch on a trackpad, zooms at the mouse pointer.</li>
+              <li>Ctrl + drag on a sub-ruler moves it, with the rulers derived from it, against its parent.</li>
+              <li>Shift + wheel, or a sideways trackpad swipe, moves along the rulers even over a rectangle, without changing its pitch.</li>
+            </ul>
+          </>
+        )}
+      </aside>
     </footer>
   );
 }

@@ -6,6 +6,8 @@
   --line: #d0d7de;
   --hover: #f3f4f6;
   --error: #cf222e;
+  /* The text of the help window: orange, dark enough to read on the background. */
+  --help-text: #c2410c;
   --selected: #f25c05;
   --cursor: #e5161b;
   --lane-fill: #f6f8fa;
@@ -40,6 +42,7 @@
     --line: #3d444d;
     --hover: #22262d;
     --error: #ff7b72;
+    --help-text: #fb923c;
     --selected: #ff9a3c;
     --cursor: #ff4d4f;
     --lane-fill: #1d2026;
@@ -195,21 +198,65 @@ input.ratio-label:focus {
   outline-offset: 1px;
 }
 
-/* Reserved space at the bottom; the bar has no frame of its own, only its content shows. */
+/* Reserved space at the bottom: two thirds for the controls, one third for help messages. */
 .toolbar {
-  display: flex;
+  display: grid;
   flex: none;
-  flex-direction: column;
-  gap: 6px;
+  grid-template-columns: 2fr 1fr;
+  gap: 16px;
   padding: 8px 16px 10px;
 }
 
-/* One tier of the toolbar: mode, then playback, then rectangle properties above lane properties, the project at the bottom. */
-.toolbar-row {
-  display: flex;
+/*
+ * The controls: a column of row labels (Misc, Rectangles, Lanes, Sheet, Project), then 20 equal columns, so that
+ * every row ends at the same place; a control takes 4 columns in a row of five and 5 in a row of four.
+ */
+.toolbar-grid {
+  display: grid;
+  grid-template-columns: max-content repeat(20, minmax(0, 1fr));
   align-items: center;
-  gap: 16px;
-  min-height: 28px;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.toolbar-row-label {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.toolbar-cell.span-4 {
+  grid-column: span 4;
+}
+
+.toolbar-cell.span-5 {
+  grid-column: span 5;
+}
+
+/* A field fills its cell; its label keeps its length. */
+.toolbar-cell.toolbar-field > .toolbar-input,
+.toolbar-cell.toolbar-field > .toolbar-select {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.toolbar-button.toolbar-cell {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The window for help messages, right of the controls: as high as the controls, scrolling a longer text. */
+.toolbar-help {
+  contain: size;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 8px 12px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
 }
 
 .toolbar-field {
@@ -217,6 +264,7 @@ input.ratio-label:focus {
   align-items: center;
   gap: 8px;
   font-size: 13px;
+  white-space: nowrap;
 }
 
 .toolbar-input {
@@ -263,12 +311,18 @@ input.ratio-label:focus {
 }
 
 .hint {
-  margin: 0 0 0 auto;
-  font-size: 12px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--help-text);
+}
+
+.hint + .hint {
+  margin-top: 6px;
+}
+
+ul.hint {
+  padding-left: 20px;
 }
 
 .toolbar-input.project-name,

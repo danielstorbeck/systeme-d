@@ -37,7 +37,7 @@ export function RatioLabel({ ratio, editable, autoFocus, onChange, style }: Rati
       spellCheck={false}
       aria-label="Ratio to the ruler this one is derived from: 1 or m:n"
       aria-invalid={invalid}
-      title="1 or m:n — m intervals here span n intervals of the parent ruler"
+      data-help="1 or m:n — m intervals here span n intervals of the parent ruler"
       onFocus={(e) => {
         ratioOnFocus.current = ratio;
         setDraft(formatRatio(ratio));

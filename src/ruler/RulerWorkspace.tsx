@@ -2234,7 +2234,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
               type="button"
               className="ruler-button"
               style={{ top: row.controlTop, right: DELETE_BUTTON_RIGHT_PX, width: CONTROL_SIZE_PX, height: CONTROL_SIZE_PX }}
-              title="Delete this sub-ruler and the rulers derived from it"
+              data-help="Delete this sub-ruler and the rulers derived from it"
               aria-label="Delete sub-ruler"
               onClick={() => setRulers((current) => removeRuler(current, row.node.id))}
             >
@@ -2245,7 +2245,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
             type="button"
             className="ruler-button"
             style={{ top: row.controlTop, right: PLUS_BUTTON_RIGHT_PX, width: CONTROL_SIZE_PX, height: CONTROL_SIZE_PX }}
-            title="Derive a sub-ruler"
+            data-help="Derive a sub-ruler"
             aria-label="Derive a sub-ruler"
             onClick={() => deriveRuler(row.node.id)}
           >
@@ -2262,7 +2262,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
           spellCheck={false}
           aria-label="Lane name"
           aria-current={lane.id === selectedLaneId}
-          title={`${lane.name} · key ${lane.key}`}
+          data-help={`${lane.name} · key ${lane.key}`}
           onFocus={() => setSelectedLaneId(lane.id)}
           onChange={(e) => setLanes((current) => renameLane(current, lane.id, e.target.value))}
           onKeyDown={(e) => {
