@@ -2,7 +2,7 @@
  * Modes decide how key strokes are read. The "m" key starts a mode command and the next key names the mode:
  * "m h" sets the help mode, "m e" the extension mode, "m l" the lane mode, "m r" the ruler mode, "m b" the
  * border mode, "m t" the transport mode, "m d" the depeche mode, "m c" the content mode, "m n" the next mode, "m p" the pattern mode,
- * "m w" the worksheet mode, "m a" the about mode.
+ * "m s" the sheet mode, "m a" the about mode, "m y" the why mode, "m w" the what mode.
  *
  * The keys of each mode are described here, next to what they do, and the help overlay is made from these
  * descriptions; keep them in step with the code when keys change.
@@ -10,7 +10,7 @@
 
 import { DRUMS, type Drum } from './drums';
 
-export const MODES = ['depeche', 'content', 'help', 'extension', 'lane', 'ruler', 'border', 'transport', 'next', 'pattern', 'worksheet', 'about'] as const;
+export const MODES = ['depeche', 'content', 'help', 'extension', 'lane', 'ruler', 'border', 'transport', 'next', 'pattern', 'sheet', 'about', 'why', 'what'] as const;
 export type Mode = (typeof MODES)[number];
 
 export const DEFAULT_MODE: Mode = 'depeche';
@@ -26,8 +26,10 @@ export const MODE_LABELS: Record<Mode, string> = {
   transport: 'Transport',
   next: 'Next',
   pattern: 'Pattern',
-  worksheet: 'Worksheet',
+  sheet: 'Sheet',
   about: 'About',
+  why: 'Why',
+  what: 'What',
 };
 
 /** The key that follows "m" to set each mode. */
@@ -42,8 +44,10 @@ export const MODE_KEYS: Record<Mode, string> = {
   transport: 't',
   next: 'n',
   pattern: 'p',
-  worksheet: 'w',
+  sheet: 's',
   about: 'a',
+  why: 'y',
+  what: 'w',
 };
 
 /** What each mode is for, in a few words. */
@@ -52,6 +56,8 @@ export const MODE_SUMMARIES: Record<Mode, string> = {
   content: 'move between rectangles and set their pitch, chord, X-SAMPA, lyric and drum by typing',
   help: 'show this overview of the keyboard shortcuts (the Help button shows it too)',
   about: 'show what Système D is and who brings it to you',
+  why: 'explain why you would use Système D',
+  what: 'explain the most important elements of Système D and their properties',
   extension: 'resize the highlighted rectangle mark by mark of the selected sub-ruler, into free space, at least one interval wide',
   lane: 'create, remove, select and move lanes; the lanes are the same in all worksheets',
   ruler: 'derive, remove, select and move sub-rulers',
@@ -59,15 +65,15 @@ export const MODE_SUMMARIES: Record<Mode, string> = {
   transport: 'play, stop and loop, between the borders if they are visible',
   next: 'add rectangles and empty spaces one after the other, to the right of the highlighted rectangle',
   pattern: 'choose rectangles of some lanes between the borders, copy (or cut) them as a pattern and paste it into empty space, or integrate its rectangles one by one into the empty places among others, or overwrite or trim the rectangles in its way, once or several times in a row; a copied pattern can be pasted in another worksheet',
-  worksheet: 'create, copy, rename, delete and go to worksheets. Each has its own sub-rulers, rectangles, segment lines, view, borders and undo history, and is exported on its own; the lanes, the BPM and the mode are shared',
+  sheet: 'create, copy, rename, delete and go to worksheets. Each has its own sub-rulers, rectangles, segment lines, view, borders and undo history, and is exported on its own; the lanes, the BPM and the mode are shared',
 };
 
-/** Help and about mode show a box over the work; leaving them goes back to the mode before, as it was. */
-export const OVERLAY_MODES: readonly Mode[] = ['help', 'about'];
+/** Help, about, why and what mode show a box over the work; leaving them goes back to the mode before, as it was. */
+export const OVERLAY_MODES: readonly Mode[] = ['help', 'about', 'why', 'what'];
 export const isOverlayMode = (mode: Mode) => OVERLAY_MODES.includes(mode);
 
 /** The order of the modes in the help overlay: help first. */
-export const HELP_ORDER: Mode[] = ['help', 'about', 'worksheet', 'extension', 'lane', 'ruler', 'border', 'transport', 'depeche', 'content', 'next', 'pattern'];
+export const HELP_ORDER: Mode[] = ['help', 'about', 'why', 'what', 'sheet', 'extension', 'lane', 'ruler', 'border', 'transport', 'depeche', 'content', 'next', 'pattern'];
 
 /** What a key does in a mode. Offsets are positive downwards. */
 export type Command =
@@ -324,6 +330,16 @@ const BINDINGS: Record<Mode, Binding[]> = {
     { key: 'Esc', command: { action: 'leave' }, description: 'close the overview and go back to the previous mode' },
   ],
   about: [{ key: 'Esc', command: { action: 'leave' }, description: 'close the about box and go back to the previous mode' }],
+  why: [
+    { key: 'j', command: { action: 'scroll', offset: 1 }, description: 'scroll down' },
+    { key: 'k', command: { action: 'scroll', offset: -1 }, description: 'scroll up' },
+    { key: 'Esc', command: { action: 'leave' }, description: 'close the why box and go back to the previous mode' },
+  ],
+  what: [
+    { key: 'j', command: { action: 'scroll', offset: 1 }, description: 'scroll down' },
+    { key: 'k', command: { action: 'scroll', offset: -1 }, description: 'scroll up' },
+    { key: 'Esc', command: { action: 'leave' }, description: 'close the what box and go back to the previous mode' },
+  ],
   extension: [
     { key: 's', command: { action: 'resize', side: 'left', offset: -1 }, description: 'move the left edge of the highlighted rectangle to the previous mark of the selected ruler' },
     { key: 'g', command: { action: 'resize', side: 'left', offset: 1 }, description: 'move the left edge of the highlighted rectangle to the next mark of the selected ruler' },
@@ -362,14 +378,14 @@ const BINDINGS: Record<Mode, Binding[]> = {
     },
     { key: 'l', command: { action: 'loop' }, description: 'turn Loop on or off: at the end, playback starts again at the start' },
   ],
-  worksheet: [
+  sheet: [
     {
       key: 'c',
       command: { action: 'copySheet' },
       description: 'copy the worksheet, with its sub-rulers, rectangles, segment lines, view and borders, and go to the copy, which comes after it',
     },
     { key: 'n', command: { action: 'newSheet' }, description: 'create a new empty worksheet after this one, with only the main ruler, and go to it' },
-    { key: 'w', command: { action: 'sheetName' }, description: 'go to the Sheet field to rename the worksheet; Enter or Esc leaves it' },
+    { key: 's', command: { action: 'sheetName' }, description: 'go to the Sheet field to rename the worksheet; Enter or Esc leaves it' },
     {
       key: 'g',
       command: { action: 'goSheet' },

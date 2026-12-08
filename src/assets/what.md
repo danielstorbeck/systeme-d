@@ -1,0 +1,45 @@
+# What is in Système D?
+
+## The project
+
+A project is everything you work on at one time, saved in one file. It has a name and a tempo in beats per minute (BPM), and it holds the lanes and one or more worksheets. Système D also keeps the project in the browser while you work, so nothing is lost when you close the window.
+
+## Worksheets
+
+A worksheet is one page of the project. Each worksheet has its own sub-rulers, rectangles, segment lines, view, borders and undo history, and each is exported on its own. The lanes and the tempo are shared by all worksheets, so you can try out variations of the same piece side by side. A worksheet has a name, which you can change in the Sheet field.
+
+## The main ruler and its sub-rulers
+
+The main ruler runs along the top of the worksheet and measures time in evenly spaced marks. From it you derive sub-rulers, and from those further sub-rulers. Each sub-ruler has a ratio m:n: its marks form m intervals in the space of n intervals of the ruler it is derived from. A 3:2 ruler puts three intervals where its parent has two, which is a triplet. A sub-ruler can also be shifted against its parent, and it gets its own colour.
+
+At most one sub-ruler is selected at a time. The selected ruler is the grid you draw on and resize rectangles with.
+
+## Lanes
+
+Lanes are the horizontal tracks below the rulers, one for each voice or instrument. Every lane has:
+
+- a name;
+- a key, which decides how its pitches are spelled in the score;
+- a sound: a sine, triangle, square or sawtooth wave, a drum kit, or a singing voice;
+- a volume from 0 to 100 percent.
+
+A lane can be divided into segments by segment lines, for example to mark the phrases of a melody. Segment lines belong to the worksheet, so each worksheet can divide the same lane differently.
+
+## Rectangles
+
+A rectangle is one sound in a lane. Its left and right edges sit on marks of the ruler that was selected when it was drawn, so its start and length are always exact. A rectangle has:
+
+- a pitch, or a drum in a drum lane;
+- a chord: further notes above the pitch, played together with it;
+- X-SAMPA: the sounds a voice lane sings, written in the X-SAMPA phonetic alphabet;
+- a lyric: the words in their normal spelling, which go into the MIDI and LilyPond exports.
+
+One rectangle at a time can be highlighted. The fields in the Rectangles row of the tool bar show and change the highlighted rectangle.
+
+## Borders and the playhead
+
+Two green borders can mark an interval of the worksheet. Playback, looping and pattern mode work between the borders while they are visible. The playhead shows where playback is.
+
+## Modes
+
+Modes decide what the keys do. You switch modes by typing "m" and then the mode's key, for example "m h" for the overview of all keys. The current mode is always shown in the Mode field of the tool bar.

@@ -11,9 +11,12 @@ import { isSound, isWaveform, SOUND_LABELS, SOUNDS, type Sound } from './sound';
 import { FIRST_MARK } from './ruler/viewport';
 import { HelpOverlay } from './HelpOverlay';
 import { AboutOverlay } from './AboutOverlay';
+import { TextOverlay } from './TextOverlay';
+import whatText from './assets/what.md?raw';
+import whyText from './assets/y.md?raw';
 import { useHoverHelp } from './hoverHelp';
 
-/** How far j and k scroll the help overlay. */
+/** How far j and k scroll the help, why and what overlays. */
 const HELP_SCROLL_STEP_PX = 60;
 
 interface ToolbarProps {
@@ -158,7 +161,7 @@ export function Toolbar({
   const modeRef = useRef(mode);
   const modePendingRef = useRef(modePending);
   const helpRef = useRef<HTMLDivElement>(null);
-  /** The mode before help or about mode, which Escape goes back to. */
+  /** The mode before help, about, why or what mode, which Escape goes back to. */
   const modeBeforeHelpRef = useRef<Mode>(DEFAULT_MODE);
   const onCommandRef = useRef(onCommand);
   onCommandRef.current = onCommand;
@@ -291,7 +294,7 @@ export function Toolbar({
     lyricInputRef.current?.select();
   };
 
-  /** Worksheet mode's w: the Sheet field takes the keys, to rename the worksheet. */
+  /** Sheet mode's s: the Sheet field takes the keys, to rename the worksheet. */
   const startSheetName = () => {
     sheetInputRef.current?.focus();
     sheetInputRef.current?.select();
@@ -374,7 +377,7 @@ export function Toolbar({
         }
         return;
       }
-      // While the overview or the about box is open, other keys don't change the work behind it.
+      // While the overview, the about box, the why box or the what box is open, other keys don't change the work behind it.
       if (isOverlayMode(modeRef.current) && !inLetterField && (e.key.length === 1 || e.key.startsWith('Arrow'))) {
         e.preventDefault();
         e.stopPropagation();
@@ -406,6 +409,8 @@ export function Toolbar({
     <footer className="toolbar">
       {mode === 'help' && <HelpOverlay ref={helpRef} />}
       {mode === 'about' && <AboutOverlay />}
+      {mode === 'why' && <TextOverlay ref={helpRef} text={whyText} className="why-overlay" label="Why Système D" />}
+      {mode === 'what' && <TextOverlay ref={helpRef} text={whatText} className="what-overlay" label="What is in Système D" />}
       {/* Five rows, each a row label and its controls, snapped to a grid of 20 columns: rows of five take 4 columns per control, rows of four take 5. */}
       <div className="toolbar-grid">
         <span className="toolbar-row-label">Misc:</span>
@@ -747,7 +752,7 @@ export function Toolbar({
             value={sheetName}
             spellCheck={false}
             autoComplete="off"
-            data-help="The name of the worksheet; m w then g lists the worksheets to go to another one"
+            data-help="The name of the worksheet; m s then g lists the worksheets to go to another one"
             onChange={(e) => onSheetNameChange(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();

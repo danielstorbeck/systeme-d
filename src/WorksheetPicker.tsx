@@ -11,7 +11,7 @@ interface WorksheetPickerProps {
 }
 
 /**
- * The list of worksheets, centred over the work, that g in worksheet mode shows. It starts on the current worksheet;
+ * The list of worksheets, centred over the work, that g in sheet mode shows. It starts on the current worksheet;
  * j and k (or the arrow keys) move the selection, Enter goes to the selected worksheet, Escape closes the list. While
  * it is open it takes every key, so nothing else reacts to them.
  */

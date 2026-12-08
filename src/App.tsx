@@ -90,7 +90,7 @@ export function App() {
   const [worksheets, setWorksheets] = useState<WorksheetEntry[]>([]);
   const [sheetId, setSheetId] = useState<number | undefined>();
   const sheetName = worksheets.find((sheet) => sheet.id === sheetId)?.name ?? '';
-  /** The list of worksheets that g in worksheet mode shows. */
+  /** The list of worksheets that g in sheet mode shows. */
   const [pickerOpen, setPickerOpen] = useState(false);
 
   const autosaveNow = useCallback(() => {
@@ -169,7 +169,7 @@ export function App() {
     downloadBlob(scoreFileName(exportStem(sheet.name), new Date()), new Blob([score], { type: 'text/x-lilypond;charset=utf-8' }));
   };
 
-  /** Worksheet mode's commands, but w, which the tool bar handles. */
+  /** Sheet mode's commands, but s, which the tool bar handles. */
   const worksheetCommand = (command: Command) => {
     const workspace = workspaceRef.current;
     if (!workspace) return;
@@ -260,7 +260,7 @@ export function App() {
         onModeEnter={(mode) => workspaceRef.current?.enterMode(mode)}
         onModeLeave={(mode) => workspaceRef.current?.leaveMode(mode)}
         onCommand={(mode, command) => {
-          if (mode !== 'worksheet') return workspaceRef.current?.runCommand(mode, command);
+          if (mode !== 'sheet') return workspaceRef.current?.runCommand(mode, command);
           worksheetCommand(command);
           return undefined;
         }}

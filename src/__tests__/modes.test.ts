@@ -30,13 +30,35 @@ describe('about mode', () => {
   });
 });
 
-describe('worksheet mode', () => {
-  it('is set with "m w" and copies, creates, renames, goes to and deletes worksheets with c, n, w, g and d', () => {
-    expect(readModeKey(true, 'w')).toMatchObject({ mode: 'worksheet' });
-    expect(MODE_COMMANDS.worksheet).toEqual({
+describe('why mode', () => {
+  it('is set with "m y", shows a box over the work like help mode, scrolls with j and k, and Esc goes back', () => {
+    expect(readModeKey(true, 'y')).toMatchObject({ mode: 'why' });
+    expect(MODE_COMMANDS.why).toEqual({
+      j: { action: 'scroll', offset: 1 },
+      k: { action: 'scroll', offset: -1 },
+      escape: { action: 'leave' },
+    });
+    expect(isOverlayMode('why')).toBe(true);
+    expect(HELP_ORDER).toContain('why');
+  });
+});
+
+describe('what mode', () => {
+  it('is set with "m w", shows a box over the work like why mode, scrolls with j and k, and Esc goes back', () => {
+    expect(readModeKey(true, 'w')).toMatchObject({ mode: 'what' });
+    expect(MODE_COMMANDS.what).toEqual(MODE_COMMANDS.why);
+    expect(isOverlayMode('what')).toBe(true);
+    expect(HELP_ORDER).toContain('what');
+  });
+});
+
+describe('sheet mode', () => {
+  it('is set with "m s" and copies, creates, renames, goes to and deletes worksheets with c, n, s, g and d', () => {
+    expect(readModeKey(true, 's')).toMatchObject({ mode: 'sheet' });
+    expect(MODE_COMMANDS.sheet).toEqual({
       c: { action: 'copySheet' },
       n: { action: 'newSheet' },
-      w: { action: 'sheetName' },
+      s: { action: 'sheetName' },
       g: { action: 'goSheet' },
       d: { action: 'deleteSheet' },
     });
