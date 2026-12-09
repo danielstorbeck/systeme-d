@@ -71,6 +71,7 @@ export function App() {
   const [playing, setPlaying] = useState(false);
   const [loop, setLoop] = useState(false);
   const [segmentation, setSegmentation] = useState(false);
+  const [bpmLane, setBpmLane] = useState(false);
   const [mode, setMode] = useState<Mode>(DEFAULT_MODE);
   const [laneKey, setLaneKey] = useState<Key | undefined>();
   const [laneSound, setLaneSound] = useState<Sound | undefined>();
@@ -141,7 +142,7 @@ export function App() {
     const workspace = workspaceRef.current;
     if (!workspace) return;
     const { sheet, lanes } = currentSheet(workspace.getState());
-    const files = exportMidi(`${projectName}: ${sheet.name}`, lanes, sheet.blocks, bpm);
+    const files = exportMidi(`${projectName}: ${sheet.name}`, lanes, sheet.blocks, bpm, sheet.tempo);
     if (files.length === 0) {
       window.alert('There is nothing to export: no lane of this worksheet has any rectangles.');
       return;
@@ -161,7 +162,7 @@ export function App() {
     const workspace = workspaceRef.current;
     if (!workspace) return;
     const { sheet, lanes } = currentSheet(workspace.getState());
-    const score = exportScore(sheet.name, lanes, sheet.blocks, bpm, projectName);
+    const score = exportScore(sheet.name, lanes, sheet.blocks, bpm, projectName, sheet.tempo);
     if (score === undefined) {
       window.alert('There is nothing to export: no lane of this worksheet has any rectangles.');
       return;
@@ -184,7 +185,7 @@ export function App() {
 
   /**
    * Starts over: first downloads a security copy of the current work as dump.<name>.<date_time>.json (always, even
-   * right after saving), then keeps one worksheet with only the main ruler, zoomed so that marks 1 to 7 fill the width, with looping and segmentation off, the default speed and
+   * right after saving), then keeps one worksheet with only the main ruler, zoomed so that marks 1 to 7 fill the width, with looping, segmentation and the BPM lane off, the default speed and
    * the name "unnamed". The tool bar sets depeche mode.
    */
   const startNew = () => {
@@ -197,6 +198,7 @@ export function App() {
     workspace.showFirstMarks(NEW_PROJECT_MARK_COUNT);
     setLoop(false);
     setSegmentation(false);
+    setBpmLane(false);
     setBpm(DEFAULT_BPM);
     setProjectName(NEW_PROJECT_NAME);
   };
@@ -225,6 +227,7 @@ export function App() {
         loop={loop}
         mode={mode}
         segmentation={segmentation}
+        bpmLane={bpmLane}
         onPlayingChange={setPlaying}
         onWorksheetsChange={(list, id) => {
           setWorksheets(list);
@@ -256,6 +259,8 @@ export function App() {
         onNewLane={() => workspaceRef.current?.addLane()}
         segmentation={segmentation}
         onSegmentationChange={setSegmentation}
+        bpmLane={bpmLane}
+        onBpmLaneChange={setBpmLane}
         onModeChange={setMode}
         onModeEnter={(mode) => workspaceRef.current?.enterMode(mode)}
         onModeLeave={(mode) => workspaceRef.current?.leaveMode(mode)}

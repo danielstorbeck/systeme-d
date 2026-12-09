@@ -20,7 +20,7 @@ import {
   setLaneVolume,
   type Block,
 } from '../lanes';
-import { LANE_HEIGHT_PX, layoutLanes, layoutRows } from '../layout';
+import { LANE_HEIGHT_PX, layoutLanes, layoutRows, layoutTempoRow } from '../layout';
 import { addSubRuler, INITIAL_RULERS, orderRulers } from '../rulers';
 
 describe('lanes', () => {
@@ -57,6 +57,15 @@ describe('lanes', () => {
     const laneRows = layoutLanes(addLane(addLane([], 10, 1), 11, 2), rows);
     expect(laneRows[0].top).toBeGreaterThan(rows[rows.length - 1].bottom);
     expect(laneRows[1].top).toBeGreaterThan(laneRows[0].top + LANE_HEIGHT_PX);
+  });
+
+  it('puts the BPM lane, when shown, between the rulers and the lanes', () => {
+    const rows = layoutRows(orderRulers(INITIAL_RULERS));
+    const lanes = addLane([], 10, 1);
+    const tempoRow = layoutTempoRow(rows);
+    expect(tempoRow.segmentTop).toBe(layoutLanes(lanes, rows)[0].top);
+    expect(tempoRow.top).toBe(tempoRow.segmentTop + LANE_HEIGHT_PX);
+    expect(layoutLanes(lanes, rows, false, true)[0].top).toBeGreaterThan(tempoRow.top + LANE_HEIGHT_PX);
   });
 
   describe('blocks', () => {

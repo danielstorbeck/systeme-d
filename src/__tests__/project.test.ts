@@ -20,11 +20,12 @@ import { chainOf } from '../ruler/chains';
 import { addLane } from '../ruler/lanes';
 import { addSubRuler, INITIAL_RULERS, setRatio } from '../ruler/rulers';
 import { emptyWorksheet, storedLanes, type Worksheet } from '../ruler/worksheets';
+import { EMPTY_TEMPO } from '../tempo';
 
 const rulers = setRatio(addSubRuler(INITIAL_RULERS, 0, 1), 1, { m: 3, n: 2 });
 const blocks = [{ id: 4, laneId: 2, start: 1, end: 5 / 3, chainId: 7, pitch: 64, text: 'la', lyric: 'la', chord: [4, 7] }];
 const chains = [{ id: 7, chain: chainOf(rulers, 1) }];
-const sheet: Worksheet = { id: 1, name: 'Verse', rulers, blocks, chains, segments: { 2: [1.5, 3] }, view: { offsetX: 0.5, scale: 40 } };
+const sheet: Worksheet = { id: 1, name: 'Verse', rulers, blocks, chains, segments: { 2: [1.5, 3] }, tempo: { lines: [2], bpms: [null, 90] }, view: { offsetX: 0.5, scale: 40 } };
 const lanes = storedLanes(addLane([], 2, 1));
 const state: WorkspaceState = {
   lanes,
@@ -89,7 +90,7 @@ describe('project documents', () => {
     const parsed = parseProject(JSON.stringify(version1));
     expect(parsed.version).toBe(PROJECT_VERSION);
     expect(parsed.lanes).toEqual(lanes);
-    expect(parsed.worksheets).toEqual([{ id: 1, name: 'Sheet 1', rulers, blocks, chains, segments: { 2: [1.5, 3] }, view: sheet.view }]);
+    expect(parsed.worksheets).toEqual([{ id: 1, name: 'Sheet 1', rulers, blocks, chains, segments: { 2: [1.5, 3] }, tempo: EMPTY_TEMPO, view: sheet.view }]);
     expect(parsed.currentWorksheetId).toBe(1);
     expect(() => parseProject(JSON.stringify({ ...version1, blocks: [{ ...blocks[0], pitch: 128 }] }))).toThrow(/"blocks"/);
   });
@@ -106,6 +107,12 @@ describe('project documents', () => {
   it("keep each worksheet's segment lines and reject broken ones", () => {
     expect(parseProject(serializeProject(doc)).worksheets[0].segments).toEqual({ 2: [1.5, 3] });
     expect(() => parseProject(withSheetField('segments', { 2: ['x'] }))).toThrow(/worksheets\[0\]\.segments/);
+  });
+
+  it('keep the BPM lane, give worksheets saved before it an empty one, and reject a broken one', () => {
+    expect(parseProject(serializeProject(doc)).worksheets[0].tempo).toEqual({ lines: [2], bpms: [null, 90] });
+    expect(parseProject(withSheetField('tempo', undefined)).worksheets[0].tempo).toEqual({ lines: [], bpms: [null] });
+    expect(() => parseProject(withSheetField('tempo', { lines: [2], bpms: [90] }))).toThrow(/worksheets\[0\]\.tempo/);
   });
 
   it('give blocks from projects saved before pitches existed middle C', () => {

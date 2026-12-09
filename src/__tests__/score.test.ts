@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Block, Lane } from '../ruler/lanes';
 import { scoreFileName } from '../project';
-import { barsOf, chooseClefs, exportScore, lilyPitch, noteValues, timeSignature, toFraction } from '../score';
+import { barsOf, chooseClefs, cutBars, exportScore, lilyPitch, noteValues, timeSignature, toFraction } from '../score';
 
 const lane = (id: number, extra: Partial<Lane> = {}): Lane => ({
   id,
@@ -81,6 +81,29 @@ describe('clefs', () => {
 });
 
 describe('exportScore', () => {
+  it('makes each line of the BPM lane a bar line in every staff and marks the tempo where it changes', () => {
+    // Lines half a bar and a bar after mark 1; the segment between them is faster, the rest plays at the default.
+    const tempo = { lines: [1.5, 2], bpms: [null, 150, null] };
+    const score = exportScore('t', [lane(1), lane(2, { segments: [3] })], [block(1, 0, 2), block(2, 0, 2)], 100, undefined, tempo)!;
+    expect(music(score)).toEqual(["c'2~ |", "c'2~ |", "c'1 |", "c'2~ |", "c'2~ |", "c'1 |"]);
+    expect(score.match(/\\tempo 4 = \d+/g)).toEqual(['\\tempo 4 = 100', '\\tempo 4 = 150', '\\tempo 4 = 100']);
+    // The tempo marks go into the top staff only.
+    expect(score.indexOf('\\tempo 4 = 150')).toBeLessThan(score.indexOf('instrumentName = "Lane 2"'));
+  });
+
+  it('cuts bars where the cuts fall inside them', () => {
+    const bars = [
+      { start: toFraction(0), end: toFraction(1) },
+      { start: toFraction(1), end: toFraction(2) },
+    ];
+    const cut = cutBars(bars, [toFraction(0.5), toFraction(1), toFraction(0.5)]);
+    expect(cut.map((b) => [b.start.n / b.start.d, b.end.n / b.end.d])).toEqual([
+      [0, 0.5],
+      [0.5, 1],
+      [1, 2],
+    ]);
+  });
+
   it('is undefined without blocks', () => {
     expect(exportScore('x', [lane(1)], [], 120)).toBeUndefined();
   });

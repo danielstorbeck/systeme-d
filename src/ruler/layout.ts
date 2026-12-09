@@ -63,15 +63,31 @@ export interface LaneRow {
   segmentTop: number | null;
 }
 
+/** The BPM lane, while it is shown: its segment lines on top, the speeds of its segments below. */
+export interface TempoRow {
+  /** Top of the part holding the segment lines, LANE_HEIGHT_PX high. */
+  segmentTop: number;
+  /** Top of the part showing the speeds, LANE_HEIGHT_PX high. */
+  top: number;
+}
+
+const rulersBottom = (rows: Row[]) => (rows.length > 0 ? rows[rows.length - 1].bottom : 0);
+
+/** The BPM lane sits right below the rulers, above the other lanes. */
+export function layoutTempoRow(rows: Row[]): TempoRow {
+  const segmentTop = rulersBottom(rows) + LANES_GAP_PX;
+  return { segmentTop, top: segmentTop + LANE_HEIGHT_PX };
+}
+
 /**
- * Lanes are stacked below the rulers, between them and the tool bar. With segmentation on, each lane is twice
- * as high: the segment lines on top, the blocks below.
+ * Lanes are stacked below the rulers (and the BPM lane, if it is shown), between them and the tool bar. With
+ * segmentation on, each lane is twice as high: the segment lines on top, the blocks below.
  */
-export function layoutLanes(lanes: Lane[], rows: Row[], segmentation = false): LaneRow[] {
-  const rulersBottom = rows.length > 0 ? rows[rows.length - 1].bottom : 0;
+export function layoutLanes(lanes: Lane[], rows: Row[], segmentation = false, tempoRow = false): LaneRow[] {
+  const lanesTop = rulersBottom(rows) + LANES_GAP_PX + (tempoRow ? 2 * LANE_HEIGHT_PX + LANE_SPACING_PX : 0);
   const laneHeight = (segmentation ? 2 : 1) * LANE_HEIGHT_PX;
   return lanes.map((lane, i) => {
-    const laneTop = rulersBottom + LANES_GAP_PX + i * (laneHeight + LANE_SPACING_PX);
+    const laneTop = lanesTop + i * (laneHeight + LANE_SPACING_PX);
     return segmentation
       ? { lane, top: laneTop + LANE_HEIGHT_PX, segmentTop: laneTop }
       : { lane, top: laneTop, segmentTop: null };

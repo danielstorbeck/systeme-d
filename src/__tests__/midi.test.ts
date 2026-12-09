@@ -119,6 +119,16 @@ describe('MIDI export', () => {
     expect(bass.find((e) => (e.status & 0xf0) === 0xb0)!.data).toEqual([7, 127]);
   });
 
+  it('changes the tempo where the BPM lane says', () => {
+    const tempo = { lines: [2, 3], bpms: [null, 120, null] };
+    const [conductor] = readMidi(exportMidi('Song', lanes, blocks, 90, tempo)[0].bytes).tracks;
+    expect(conductor.filter((e) => e.meta === 0x51).map((e) => [e.tick, e.data])).toEqual([
+      [0, [0x0a, 0x2c, 0x2b]], // 90 BPM
+      [3840, [0x07, 0xa1, 0x20]], // 500 000 µs = 120 BPM from mark 2
+      [7680, [0x0a, 0x2c, 0x2b]], // 90 BPM again from mark 3
+    ]);
+  });
+
   it('plays drums on channel 10 as the kit plays them', () => {
     const beat = readMidi(files[0].bytes).tracks[2];
     expect(notes(beat, 0x90)).toEqual([{ tick: 1920, channel: 9, pitch: 36 }]);

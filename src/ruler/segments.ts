@@ -30,8 +30,13 @@ export function snapToBinaryMarks(rulers: OrderedRuler[], x: number): number | u
 
 /** The line of the lane nearest x and at most tolerance away from it, or undefined if there is none. */
 export function segmentLineAt(lane: Lane, x: number, tolerance: number): number | undefined {
+  return lineAt(lane.segments, x, tolerance);
+}
+
+/** The one of the lines nearest x and at most tolerance away from it, or undefined if there is none. */
+export function lineAt(lines: number[], x: number, tolerance: number): number | undefined {
   let best: number | undefined;
-  for (const line of lane.segments) {
+  for (const line of lines) {
     const distance = Math.abs(line - x);
     if (distance <= tolerance && (best === undefined || distance < Math.abs(best - x))) best = line;
   }

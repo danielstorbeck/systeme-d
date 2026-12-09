@@ -4,6 +4,7 @@ import { BEATS_PER_MARK } from './playback';
 import type { Block, Lane } from './ruler/lanes';
 import { FIRST_MARK } from './ruler/viewport';
 import type { Sound } from './sound';
+import { EMPTY_TEMPO, tempoChanges, type TempoChange, type TempoLane } from './tempo';
 
 /**
  * Standard MIDI files (SMF) of the lanes' blocks. Mark 1 of the main ruler is the start of the file, a beat (a
@@ -64,14 +65,21 @@ function blockPitches(sound: Sound, block: Block): number[] {
   return chordPitches(block.pitch, block.chord);
 }
 
-/** The first track of every file: the name, the tempo and the 4/4 time signature. */
-export function conductorTrack(name: string, bpm: number): number[] {
-  const microsPerQuarter = Math.round(60_000_000 / bpm);
+/**
+ * The first track of every file: the name, the 4/4 time signature and the tempo, which changes where the BPM lane
+ * says (see tempoChanges). Given a number, the tempo stays the same throughout.
+ */
+export function conductorTrack(name: string, tempo: number | TempoChange[]): number[] {
+  const changes = typeof tempo === 'number' ? [{ x: FIRST_MARK, bpm: tempo }] : tempo;
   return trackChunk([
     { tick: 0, order: 0, bytes: metaEvent(0x03, name) },
-    { tick: 0, order: 0, bytes: [0xff, 0x51, 3, ...bigEndian(microsPerQuarter, 3)] },
     // 4/4, a metronome click per quarter (24 MIDI clocks), 8 thirty-seconds per quarter.
     { tick: 0, order: 0, bytes: [0xff, 0x58, 4, 4, 2, 24, 8] },
+    ...changes.map(({ x, bpm }) => ({
+      tick: toTick(x),
+      order: 0,
+      bytes: [0xff, 0x51, 3, ...bigEndian(Math.round(60_000_000 / bpm), 3)],
+    })),
   ]);
 }
 
@@ -90,9 +98,10 @@ export interface MidiExport {
 /**
  * One file with all lanes that have blocks, each on a track of its own, then one file per such lane. Melodic lanes
  * get channels 1 to 16 except 10 in lane order, starting over after 15 lanes; drum lanes play on channel 10.
- * Each lane's own file uses the same channel as in the file with all lanes.
+ * Each lane's own file uses the same channel as in the file with all lanes. The tempo is `bpm`, except in the
+ * segments of the BPM lane that set their own.
  */
-export function exportMidi(name: string, lanes: Lane[], blocks: Block[], bpm: number): MidiExport[] {
+export function exportMidi(name: string, lanes: Lane[], blocks: Block[], bpm: number, tempo: TempoLane = EMPTY_TEMPO): MidiExport[] {
   const used = lanes.filter((lane) => blocks.some((block) => block.laneId === lane.id));
   if (used.length === 0) return [];
   let melodic = 0;
@@ -100,7 +109,7 @@ export function exportMidi(name: string, lanes: Lane[], blocks: Block[], bpm: nu
     const channel = lane.sound === 'drums' ? DRUM_CHANNEL : melodicChannel(melodic++);
     return laneTrack(lane, blocks, channel);
   });
-  const conductor = conductorTrack(name, bpm);
+  const conductor = conductorTrack(name, tempoChanges(tempo, bpm));
   return [
     { label: 'all', bytes: midiFile([conductor, ...tracks]) },
     ...used.map((lane, i) => ({ label: lane.name, bytes: midiFile([conductor, tracks[i]]) })),

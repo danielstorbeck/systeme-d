@@ -5,13 +5,15 @@ import { spellPitch } from './pitch';
 import type { Block, Lane } from './ruler/lanes';
 import { isPowerOfTwo } from './ruler/rulers';
 import { FIRST_MARK } from './ruler/viewport';
+import { EMPTY_TEMPO, tempoChanges, type TempoLane } from './tempo';
 
 /**
  * A LilyPond score of the lanes' blocks. Time is counted in whole notes from mark 1 of the main ruler, so that a
  * main-ruler interval is a 4/4 bar, as in the MIDI export. Each lane with blocks gets a staff: a drum staff for
  * drums, a staff in the lane's key otherwise, with the blocks' lyrics (not their X-SAMPA) under it in voice lanes.
- * The lanes' segment lines are the bar lines; without any, every main-ruler interval is a bar of 4/4. Notes whose edges don't fall
- * on binary fractions of a bar (rulers whose ratio against the main ruler isn't m:n with m a power of two) are
+ * The lanes' segment lines are the bar lines; without any, every main-ruler interval is a bar of 4/4. A tempo change
+ * holds for all lanes, so each line of the BPM lane is a bar line in every staff too, and the tempo marks stand there.
+ * Notes whose edges don't fall on binary fractions of a bar (rulers whose ratio against the main ruler isn't m:n with m a power of two) are
  * written in tuplets, nested where that is simpler.
  */
 
@@ -91,6 +93,18 @@ export function barsOf(lines: number[], end: Fraction): Bar[] {
   // Bars after the last one the music reaches are left out.
   while (bars.length > 1 && cmp(bars[bars.length - 2].end, end) >= 0) bars.pop();
   return bars;
+}
+
+/** The bars, each cut where one of the cuts (in whole notes from mark 1) falls inside it. */
+export function cutBars(bars: Bar[], cuts: Fraction[]): Bar[] {
+  return bars.flatMap((bar) => {
+    const inside = cuts
+      .filter((cut) => cmp(cut, bar.start) > 0 && cmp(cut, bar.end) < 0)
+      .sort(cmp)
+      .filter((cut, i, all) => i === 0 || cmp(cut, all[i - 1]) !== 0);
+    const edges = [bar.start, ...inside, bar.end];
+    return edges.slice(1).map((end, i) => ({ start: edges[i], end }));
+  });
 }
 
 // ---- Notes ----
@@ -309,8 +323,13 @@ function keySignature(key: Key): string {
 
 const INDENT = '  ';
 
-/** The staff of one lane, with its lyrics in a voice lane. */
-function laneStaff(lane: Lane, blocks: Block[], bars: Bar[], tempo: string | undefined): string[] {
+const fractionKey = (f: Fraction) => `${f.n}/${f.d}`;
+
+/**
+ * The staff of one lane, with its lyrics in a voice lane. `tempos` holds the tempo marks by where they stand (see
+ * fractionKey); only the top staff is given them.
+ */
+function laneStaff(lane: Lane, blocks: Block[], bars: Bar[], tempos: Map<string, string> | undefined): string[] {
   const drums = lane.sound === 'drums';
   const pieces = lanePieces(lane, blocks, bars[bars.length - 1].end);
   const barsPieces = bars.map((bar) => barPieces(pieces, bar));
@@ -323,7 +342,6 @@ function laneStaff(lane: Lane, blocks: Block[], bars: Bar[], tempo: string | und
   const staff = drums ? 'DrumStaff' : 'Staff';
   lines.push(`${INDENT}\\new ${staff} \\with { instrumentName = ${quote(lane.name)} } ${drums ? '\\drummode ' : ''}{`);
   const inner = INDENT.repeat(2);
-  if (tempo) lines.push(inner + tempo);
   if (!drums) lines.push(inner + keySignature(lane.key));
   let time = '';
   let clef = '';
@@ -333,6 +351,8 @@ function laneStaff(lane: Lane, blocks: Block[], bars: Bar[], tempo: string | und
     const signature = timeSignature(length);
     if (signature !== time) head.push((time = signature));
     if (!drums && clefs[i] !== clef) head.push(`\\clef ${(clef = clefs[i])}`);
+    const tempo = tempos?.get(fractionKey(bar.start));
+    if (tempo) head.push(tempo);
     for (const line of head) lines.push(inner + line);
     const ps = barsPieces[i];
     const music =
@@ -352,9 +372,17 @@ function laneStaff(lane: Lane, blocks: Block[], bars: Bar[], tempo: string | und
 /**
  * The score of the lanes with blocks, in lane order, as a LilyPond file; undefined if no lane has blocks. Lanes
  * without segment lines take those of the topmost lane that has any. If the staves' bars differ, each staff keeps
- * its own time. The title is `name`, with the subtitle under it if one is given.
+ * its own time. The title is `name`, with the subtitle under it if one is given. The tempo is `bpm`, except in the
+ * segments of the BPM lane that set their own.
  */
-export function exportScore(name: string, lanes: Lane[], blocks: Block[], bpm: number, subtitle?: string): string | undefined {
+export function exportScore(
+  name: string,
+  lanes: Lane[],
+  blocks: Block[],
+  bpm: number,
+  subtitle?: string,
+  tempo: TempoLane = EMPTY_TEMPO,
+): string | undefined {
   const used = lanes.filter((lane) => blocks.some((block) => block.laneId === lane.id));
   if (used.length === 0) return undefined;
   const end = blocks.reduce((max, b) => {
@@ -362,10 +390,18 @@ export function exportScore(name: string, lanes: Lane[], blocks: Block[], bpm: n
     return cmp(x, max) > 0 ? x : max;
   }, ZERO);
   const shared = lanes.find((lane) => lane.segments.length > 0)?.segments ?? [];
-  const barsByLane = used.map((lane) => barsOf(lane.segments.length > 0 ? lane.segments : shared, end));
+  const cuts = tempo.lines.map((x) => toFraction(x - FIRST_MARK));
+  const barsByLane = used.map((lane) => cutBars(barsOf(lane.segments.length > 0 ? lane.segments : shared, end), cuts));
   const key = (bars: Bar[]) => bars.map((bar) => `${bar.end.n}/${bar.end.d}`).join(' ');
   const polymetric = barsByLane.some((bars) => key(bars) !== key(barsByLane[0]));
-  const tempo = `\\tempo 4 = ${Math.max(1, Math.round(bpm))}`;
+  // A tempo mark where the speed changes, in whole beats per minute as LilyPond writes them.
+  const tempos = new Map<string, string>();
+  let last = '';
+  for (const change of tempoChanges(tempo, bpm)) {
+    const mark = `\\tempo 4 = ${Math.max(1, Math.round(change.bpm))}`;
+    if (mark === last) continue;
+    tempos.set(fractionKey(toFraction(Math.max(0, change.x - FIRST_MARK))), (last = mark));
+  }
 
   const lines = ['\\version "2.24.0"', '', `\\header {`, `${INDENT}title = ${quote(name)}`];
   if (subtitle !== undefined) lines.push(`${INDENT}subtitle = ${quote(subtitle)}`);
@@ -382,7 +418,7 @@ export function exportScore(name: string, lanes: Lane[], blocks: Block[], bpm: n
   }
   lines.push('}', '');
   lines.push('<<');
-  used.forEach((lane, i) => lines.push(...laneStaff(lane, blocks, barsByLane[i], i === 0 ? tempo : undefined)));
+  used.forEach((lane, i) => lines.push(...laneStaff(lane, blocks, barsByLane[i], i === 0 ? tempos : undefined)));
   lines.push('>>', '');
   return lines.join('\n');
 }

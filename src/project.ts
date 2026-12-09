@@ -10,6 +10,7 @@ import { isSegments } from './ruler/segments';
 import { MAIN_RULER_ID, type Ratio, type RulerNode } from './ruler/rulers';
 import { clampView, INITIAL_VIEW, type View } from './ruler/viewport';
 import { emptyWorksheet, type Worksheet } from './ruler/worksheets';
+import { EMPTY_TEMPO, isTempoLane } from './tempo';
 
 /** Everything the workspace needs to restore the user's work: the shared lanes and the worksheets. */
 export interface WorkspaceState {
@@ -110,7 +111,7 @@ export function parseProject(text: string): ProjectDocument {
 /** Reads a worksheet; error messages name its fields with `prefix` before them. */
 function parseWorksheet(data: unknown, prefix: string): Worksheet {
   check(isObject(data), 'worksheets');
-  const { id, name, rulers, blocks, chains, segments, view } = data;
+  const { id, name, rulers, blocks, chains, segments, tempo, view } = data;
   const field = (name: string) => `${prefix}${name}`;
   check(isCount(id), field('id'));
   check(typeof name === 'string', field('name'));
@@ -121,6 +122,7 @@ function parseWorksheet(data: unknown, prefix: string): Worksheet {
     isObject(segments) && Object.entries(segments).every(([laneId, lines]) => isCount(Number(laneId)) && isSegments(lines)),
     field('segments'),
   );
+  check(tempo === undefined || isTempoLane(tempo), field('tempo'));
   check(isObject(view) && isFiniteNumber(view.offsetX) && isFiniteNumber(view.scale) && view.scale > 0, field('view'));
   return {
     id,
@@ -136,6 +138,8 @@ function parseWorksheet(data: unknown, prefix: string): Worksheet {
     })),
     chains,
     segments: segments as Record<number, number[]>,
+    // Worksheets saved before the BPM lane get an empty one.
+    tempo: tempo ?? EMPTY_TEMPO,
     view: clampView({ offsetX: view.offsetX, scale: view.scale }),
   };
 }

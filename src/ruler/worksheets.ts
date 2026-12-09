@@ -1,10 +1,11 @@
 import type { PooledChain } from './chains';
 import type { Block, Lane, StoredLane } from './lanes';
+import { EMPTY_TEMPO, type TempoLane } from '../tempo';
 import { INITIAL_RULERS, type RulerNode } from './rulers';
 import type { View } from './viewport';
 
 /**
- * A worksheet: one page of the project, with its own sub-rulers, rectangles, segment lines and view. The lanes are
+ * A worksheet: one page of the project, with its own sub-rulers, rectangles, segment lines, BPM lane and view. The lanes are
  * the project's, shared by all worksheets; the segment lines are kept here by lane id.
  */
 export interface Worksheet {
@@ -15,6 +16,8 @@ export interface Worksheet {
   chains: PooledChain[];
   /** The segment lines of each lane that has any, by lane id. */
   segments: Record<number, number[]>;
+  /** The lines of the BPM lane and the speeds set for its segments. */
+  tempo: TempoLane;
   view: View;
 }
 
@@ -37,7 +40,7 @@ export function storedLanes(lanes: Lane[]): StoredLane[] {
 
 /** A worksheet with only the main ruler. */
 export function emptyWorksheet(id: number, name: string, view: View): Worksheet {
-  return { id, name, rulers: INITIAL_RULERS, blocks: [], chains: [], segments: {}, view };
+  return { id, name, rulers: INITIAL_RULERS, blocks: [], chains: [], segments: {}, tempo: EMPTY_TEMPO, view };
 }
 
 /**

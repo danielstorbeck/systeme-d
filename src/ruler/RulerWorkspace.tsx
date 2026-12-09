@@ -7,7 +7,18 @@ import { DEFAULT_DRUM_PITCH, stepDrum } from '../drums';
 import { DEFAULT_PITCH, noteName } from '../pitch';
 import { DEFAULT_LYRIC, DEFAULT_TEXT } from '../xsampa';
 import type { Chord } from '../chord';
-import { blocksUnder, DEFAULT_BPM, marksPerSecond, playbackEnd, resumePosition } from '../playback';
+import { blocksUnder, DEFAULT_BPM, MAX_BPM, MIN_BPM, parseBpm, playbackEnd, resumePosition } from '../playback';
+import {
+  addTempoLine,
+  advance,
+  removeTempoLine,
+  secondsBetween,
+  setSegmentBpm,
+  tempoChanges,
+  tempoSegmentAt,
+  tempoSegmentBounds,
+  type TempoLane,
+} from '../tempo';
 import { Synth, type Sound } from '../sound';
 import {
   addLane,
@@ -46,6 +57,7 @@ import {
   LANE_HEIGHT_PX,
   layoutLanes,
   layoutRows,
+  layoutTempoRow,
   leftGutterWidth,
   PLUS_BUTTON_RIGHT_PX,
   RIGHT_GUTTER_PX,
@@ -53,7 +65,7 @@ import {
   rulerColor,
   segmentRowAt,
 } from './layout';
-import { addSegmentLine, formatSegmentLength, removeSegmentLine, segmentLineAt, snapToBinaryMarks } from './segments';
+import { addSegmentLine, formatSegmentLength, lineAt, removeSegmentLine, segmentLineAt, snapToBinaryMarks } from './segments';
 import { RatioLabel } from './RatioLabel';
 import { laneAfterRemoval, removeLane, restoreLane, type LaneRemoval, type LaneWork } from './laneRemoval';
 import {
@@ -179,6 +191,11 @@ interface RulerWorkspaceProps {
   mode?: Mode;
   /** Shows each lane's segment lines in an upper part, where clicks set and remove them. */
   segmentation?: boolean;
+  /**
+   * Shows the BPM lane below the rulers: clicks in its upper part set and remove its segment lines, a click in its lower
+   * part opens a field for the speed of the segment there. Its speeds apply whether it is shown or not.
+   */
+  bpmLane?: boolean;
   /** Called with the worksheets, in order, and the current one's id whenever they change. */
   onWorksheetsChange?: (worksheets: WorksheetEntry[], currentId: number) => void;
 }
@@ -308,6 +325,11 @@ const SEGMENT_HIT_PX = 4;
 /** Segment lines leave this much room above and below them in the segment part. */
 const SEGMENT_LINE_INSET_PX = 3;
 const SEGMENT_LABEL_FONT = '11px system-ui, sans-serif';
+/** The speeds in the BPM lane: bold where a segment sets its own, plain and muted where the default applies. */
+const TEMPO_FONT = '12px system-ui, sans-serif';
+const OWN_TEMPO_FONT = '600 12px system-ui, sans-serif';
+/** The field for a segment's speed is at least this wide, even over a narrow segment. */
+const TEMPO_INPUT_MIN_WIDTH_PX = 56;
 /** A segment's length is only shown if it fits between its lines with this much room on either side. */
 const SEGMENT_LABEL_PADDING_PX = 3;
 /** The volume label spans the width of the delete and plus buttons above it. */
@@ -329,6 +351,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     loop = false,
     mode = 'depeche',
     segmentation = false,
+    bpmLane = false,
     onWorksheetsChange,
   },
   ref,
@@ -352,7 +375,18 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   const gutter = leftGutterWidth(rows);
   const [lanes, setLanes] = useState(() => withSegments(initial.lanes, initialSheet.segments));
   const lanesCreatedRef = useRef(initial.lanesCreated);
-  const laneRows = useMemo(() => layoutLanes(lanes, rows, segmentation), [lanes, rows, segmentation]);
+  const laneRows = useMemo(() => layoutLanes(lanes, rows, segmentation, bpmLane), [lanes, rows, segmentation, bpmLane]);
+  /** The current worksheet's BPM lane. */
+  const [tempo, setTempo] = useState<TempoLane>(initialSheet.tempo);
+  const tempoRow = useMemo(() => (bpmLane ? layoutTempoRow(rows) : null), [bpmLane, rows]);
+  /** The segment of the BPM lane whose speed is being typed, or null; the ref is set at once, so that blur after Escape is a no-op. */
+  const [tempoEdit, setTempoEditState] = useState<number | null>(null);
+  const tempoEditRef = useRef<number | null>(null);
+  const setTempoEdit = (index: number | null) => {
+    tempoEditRef.current = index;
+    setTempoEditState(index);
+  };
+  const tempoInputRef = useRef<HTMLInputElement>(null);
   /** The lane whose label is highlighted; the key field in the toolbar shows and sets its key. */
   const [selectedLaneId, setSelectedLaneId] = useState<number | null>(null);
   const selectedLane = lanes.find((lane) => lane.id === selectedLaneId);
@@ -383,7 +417,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     bordersRef.current = resolveBorders(borders, layoutRef.current.rows);
     return bordersRef.current;
   };
-  const layoutRef = useRef({ rows, gutter, laneRows, blocks, highlightedId });
+  const layoutRef = useRef({ rows, gutter, laneRows, tempoRow, blocks, highlightedId });
   /** The chain of the selected ruler, or undefined if none is selected. */
   const selectedChain = () => {
     const nodes = layoutRef.current.rows.map((row) => row.node);
@@ -524,6 +558,35 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     const snapped = snapToBinaryMarks(rows, worldX);
     return snapped === undefined ? undefined : { laneRow, x: snapped, existing: false };
   };
+  /** Like segmentTarget, in the upper part of the BPM lane. */
+  const tempoLineTarget = (x: number, y: number) => {
+    const { gutter, tempoRow, rows } = layoutRef.current;
+    if (!tempoRow || x < gutter || x > sizeRef.current.width - RIGHT_GUTTER_PX) return undefined;
+    if (y < tempoRow.segmentTop || y >= tempoRow.segmentTop + LANE_HEIGHT_PX) return undefined;
+    const view = viewRef.current;
+    const worldX = toWorld(view, x - gutter);
+    const existing = lineAt(latestRef.current.tempo.lines, worldX, SEGMENT_HIT_PX / view.scale);
+    if (existing !== undefined) return { x: existing, existing: true };
+    const snapped = snapToBinaryMarks(rows, worldX);
+    return snapped === undefined ? undefined : { x: snapped, existing: false };
+  };
+  /** The segment of the BPM lane whose speed a click at this position would set; undefined outside its lower part. */
+  const tempoSpeedTarget = (x: number, y: number) => {
+    const { gutter, tempoRow } = layoutRef.current;
+    if (!tempoRow || x < gutter || x > sizeRef.current.width - RIGHT_GUTTER_PX) return undefined;
+    if (y < tempoRow.top || y >= tempoRow.top + LANE_HEIGHT_PX) return undefined;
+    const worldX = toWorld(viewRef.current, x - gutter);
+    return worldX < FIRST_MARK ? undefined : tempoSegmentAt(latestRef.current.tempo, worldX);
+  };
+  /** Where the field for a segment's speed goes: over the visible part of the segment, at least TEMPO_INPUT_MIN_WIDTH_PX wide. */
+  const tempoInputBox = (index: number, gutter: number) => {
+    const { start, end } = tempoSegmentBounds(latestRef.current.tempo, index);
+    const rulerWidth = Math.max(0, sizeRef.current.width - gutter - RIGHT_GUTTER_PX);
+    const left = Math.max(0, toScreen(viewRef.current, start));
+    const right = Math.min(rulerWidth, end === undefined ? rulerWidth : toScreen(viewRef.current, end));
+    const width = Math.max(TEMPO_INPUT_MIN_WIDTH_PX, right - left);
+    return { left: gutter + Math.min(left, Math.max(0, rulerWidth - width)), width };
+  };
   // A restored view is kept as it was; only a fresh workspace is fitted to the first marks.
   const fittedRef = useRef(initialState !== undefined);
   /** Number of main-ruler marks the next frame zooms to fit (see showFirstMarks), or null. */
@@ -533,7 +596,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   onChangeRef.current = onChange;
   useEffect(() => {
     onChangeRef.current?.();
-  }, [rulers, lanes, blocks, chains, sheetList, currentSheetId]);
+  }, [rulers, lanes, blocks, chains, tempo, sheetList, currentSheetId]);
 
   const onWorksheetsChangeRef = useRef(onWorksheetsChange);
   onWorksheetsChangeRef.current = onWorksheetsChange;
@@ -559,8 +622,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   // it, until the wheel has been still for WHEEL_SOUND_HOLD_MS.
   const synthRef = useRef<Synth>();
   const auditionRef = useRef<{ blockId: number; pressed: boolean; wheelTimer: number } | null>(null);
-  const latestRef = useRef({ blocks, lanes, rulers });
-  latestRef.current = { blocks, lanes, rulers };
+  const latestRef = useRef({ blocks, lanes, rulers, tempo });
+  latestRef.current = { blocks, lanes, rulers, tempo };
   const soundBlock = useCallback((blockId: number) => {
     const { blocks, lanes } = latestRef.current;
     const block = blocks.find((b) => b.id === blockId);
@@ -570,8 +633,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       return;
     }
     synthRef.current ??= new Synth();
-    // A voice sings the block's text over the time the block takes at the current speed.
-    const seconds = (block.end - block.start) / marksPerSecond(bpmRef.current);
+    // A voice sings the block's text over the time the block takes at the current speeds.
+    const seconds = secondsBetween(currentTempo(), block.start, block.end);
     synthRef.current.play(AUDITION_VOICE, { ...block, sound: lane.sound, volume: lane.volume, seconds });
   }, []);
   const stopAudition = useCallback(() => {
@@ -603,6 +666,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   const playbackRef = useRef<{ x: number; lastTime: number | null; frame: number; voices: Set<number> } | null>(null);
   const bpmRef = useRef(bpm);
   bpmRef.current = bpm;
+  /** The speed and its changes as the BPM lane sets them, with the BPM of the tool bar as the default. */
+  const currentTempo = () => tempoChanges(latestRef.current.tempo, bpmRef.current);
   const loopRef = useRef(loop);
   loopRef.current = loop;
   const modeRef = useRef(mode);
@@ -679,6 +744,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       const laneTop = segmentTop ?? top;
       drawLane(ctx, viewRef.current, rulerWidth, laneTop, top + LANE_HEIGHT_PX - laneTop);
     }
+    const { tempoRow } = layoutRef.current;
+    if (tempoRow) drawLane(ctx, viewRef.current, rulerWidth, tempoRow.segmentTop, 2 * LANE_HEIGHT_PX);
 
     const style = getComputedStyle(canvas);
     // With segmentation on, a thin line parts each lane's segment lines (above) from its blocks (below). The line
@@ -689,20 +756,22 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     const thinColor = style.getPropertyValue('--line').trim() || ink;
     const laneLeft = Math.max(0, Math.round(toScreen(viewRef.current, FIRST_MARK)) + 0.5);
     const lineX = (worldX: number) => Math.round(toScreen(viewRef.current, worldX)) + 0.5;
-    for (const { lane, top, segmentTop } of laneRows) {
-      if (segmentTop === null) continue;
+    /**
+     * The segment lines in the part from segmentTop to top, with each segment's length, and the line under the
+     * pointer, if any.
+     */
+    const drawSegmentPart = (lines: number[], segmentTop: number, top: number, hovered: { x: number; existing: boolean } | undefined) => {
       ctx.lineWidth = 1;
       ctx.strokeStyle = thinColor;
       ctx.beginPath();
       ctx.moveTo(laneLeft, top + 0.5);
       ctx.lineTo(rulerWidth, top + 0.5);
       ctx.stroke();
-      const hovered = target?.laneRow.lane.id === lane.id ? target : undefined;
       const lineTop = segmentTop + SEGMENT_LINE_INSET_PX;
       const lineBottom = top - SEGMENT_LINE_INSET_PX;
       ctx.strokeStyle = ink;
       ctx.beginPath();
-      for (const line of lane.segments) {
+      for (const line of lines) {
         const x = lineX(line);
         if (x < -1 || x > rulerWidth + 1 || (hovered?.existing && hovered.x === line)) continue;
         ctx.moveTo(x, lineTop);
@@ -715,7 +784,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       ctx.fillStyle = ink;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const bounds = [FIRST_MARK, ...lane.segments];
+      const bounds = [FIRST_MARK, ...lines];
       for (let i = 1; i < bounds.length; i++) {
         const left = lineX(bounds[i - 1]);
         const right = lineX(bounds[i]);
@@ -733,6 +802,38 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         ctx.moveTo(x, lineTop);
         ctx.lineTo(x, lineBottom);
         ctx.stroke();
+      }
+    };
+    for (const { lane, top, segmentTop } of laneRows) {
+      if (segmentTop === null) continue;
+      drawSegmentPart(lane.segments, segmentTop, top, target?.laneRow.lane.id === lane.id ? target : undefined);
+    }
+    // The BPM lane: its segment lines on top, below them each segment's speed, the default ones muted. The segment
+    // being typed shows the field instead, which follows the view.
+    if (tempoRow) {
+      const { lines, bpms } = latestRef.current.tempo;
+      drawSegmentPart(lines, tempoRow.segmentTop, tempoRow.top, pointer ? tempoLineTarget(pointer.x, pointer.y) : undefined);
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const muted = style.getPropertyValue('--muted').trim() || ink;
+      const bounds = [FIRST_MARK, ...lines];
+      bpms.forEach((own, i) => {
+        if (i === tempoEditRef.current) return;
+        const left = Math.max(0, laneLeft, lineX(bounds[i]));
+        const right = Math.min(rulerWidth, i + 1 < bounds.length ? lineX(bounds[i + 1]) : rulerWidth);
+        const label = String(own ?? bpmRef.current);
+        ctx.font = own === null ? TEMPO_FONT : OWN_TEMPO_FONT;
+        ctx.fillStyle = own === null ? muted : ink;
+        if (ctx.measureText(label).width + 2 * SEGMENT_LABEL_PADDING_PX > right - left) return;
+        ctx.fillText(label, (left + right) / 2, tempoRow.top + LANE_HEIGHT_PX / 2);
+      });
+      ctx.restore();
+      const input = tempoInputRef.current;
+      if (input && tempoEditRef.current !== null) {
+        const box = tempoInputBox(tempoEditRef.current, gutter);
+        input.style.left = `${box.left}px`;
+        input.style.width = `${box.width}px`;
       }
     }
     const blockFill = style.getPropertyValue('--block-fill').trim() || ink;
@@ -883,7 +984,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   }, [requestDraw]);
 
   /**
-   * Moves the cursor from x to the right at the current BPM, sounding every block under it, until the end of
+   * Moves the cursor from x to the right at the speeds of the BPM lane, sounding every block under it, until the end of
    * the region: by default the end of the last block. With Loop on, it then starts again at the region's
    * start (by default where it started). When the cursor runs off the right edge, the view pages on so that it
    * is at the left. The region is read again every frame, so it follows e.g. moving borders.
@@ -914,7 +1015,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         const previousX = playback.x;
         if (playback.lastTime !== null) {
           const seconds = Math.min(time - playback.lastTime, MAX_FRAME_MS) / 1000;
-          playback.x += seconds * marksPerSecond(bpmRef.current);
+          playback.x = advance(currentTempo(), playback.x, seconds);
         }
         playback.lastTime = time;
 
@@ -933,11 +1034,12 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         }
         const synth = (synthRef.current ??= new Synth());
         const sounding = new Set<number>();
+        const changes = currentTempo();
         for (const block of blocksUnder(blocks, playback.x)) {
           const lane = lanes.find((l) => l.id === block.laneId);
           if (!lane) continue;
           sounding.add(block.id);
-          const seconds = (block.end - playback.x) / marksPerSecond(bpmRef.current);
+          const seconds = secondsBetween(changes, playback.x, block.end);
           synth.play(block.id, { ...block, sound: lane.sound, volume: lane.volume, seconds });
         }
         for (const id of playback.voices) if (!sounding.has(id)) synth.stop(id);
@@ -959,9 +1061,11 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   );
 
   useEffect(() => {
-    layoutRef.current = { rows, gutter, laneRows, blocks, highlightedId };
+    layoutRef.current = { rows, gutter, laneRows, tempoRow, blocks, highlightedId };
     requestDraw();
-  }, [rows, gutter, laneRows, blocks, highlightedId, requestDraw]);
+  }, [rows, gutter, laneRows, tempoRow, blocks, highlightedId, requestDraw]);
+  // The BPM lane shows the speeds, the default among them.
+  useEffect(() => requestDraw(), [tempo, bpm, tempoEdit, requestDraw]);
 
   // Lane and ruler removals, block deletions and pastes can be undone and redone, each in their own mode (pastes
   // while the paste cursor is shown, deletions while it is hidden); resizes can be undone while in extension mode.
@@ -1008,6 +1112,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         blocks,
         chains: chainsRef.current,
         segments: segmentsOf(lanes),
+        tempo: latestRef.current.tempo,
         view: viewRef.current,
       },
       highlightedId: layoutRef.current.highlightedId,
@@ -1040,6 +1145,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     setCurrentSheetId(sheet.id);
     setRulers(sheet.rulers);
     setLanes(withSegments(lanes, sheet.segments));
+    setTempo(sheet.tempo);
+    setTempoEdit(null);
     setBlocks(sheet.blocks);
     updateChains(sheet.chains);
     setHighlightedId(session.highlightedId);
@@ -1957,8 +2064,20 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   }, [draw, requestDraw]);
 
   const contentLeft = useCallback(() => layoutRef.current.gutter, []);
-  // A click in a lane's segment part sets or removes a segment line; a click on a ruler selects it.
+  // A click in a lane's segment part, or in the upper part of the BPM lane, sets or removes a segment line; a click in
+  // the lower part of the BPM lane opens the field for the speed of the segment there; a click on a ruler selects it.
   const clickAt = (x: number, y: number) => {
+    const tempoLine = tempoLineTarget(x, y);
+    if (tempoLine) {
+      setTempoEdit(null);
+      setTempo((current) => (tempoLine.existing ? removeTempoLine : addTempoLine)(current, tempoLine.x));
+      return;
+    }
+    const segment = tempoSpeedTarget(x, y);
+    if (segment !== undefined) {
+      setTempoEdit(segment);
+      return;
+    }
     const target = segmentTarget(x, y);
     if (target) {
       const { laneRow, x: line, existing } = target;
@@ -1974,8 +2093,10 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   usePanZoom(containerRef, viewRef, requestDraw, contentLeft, onClickAt);
 
   useEffect(() => {
-    if (!segmentation) containerRef.current?.classList.remove('segmenting');
-  }, [segmentation]);
+    if (!segmentation && !bpmLane) containerRef.current?.classList.remove('segmenting');
+    if (!bpmLane) containerRef.current?.classList.remove('tempo-speeds');
+    if (!bpmLane) setTempoEdit(null);
+  }, [segmentation, bpmLane]);
 
   // The segment line under the pointer follows it; it goes away when the pointer leaves the segment part.
   useEffect(() => {
@@ -1983,15 +2104,23 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     if (!container) return;
     const onMove = (e: PointerEvent) => {
       const rect = container.getBoundingClientRect();
-      const wasInSegments = pointerRef.current !== null && segmentRowAt(layoutRef.current.laneRows, pointerRef.current.y);
+      // The BPM lane's upper part takes segment lines like a lane's segment part.
+      const inLines = ({ y }: { y: number }) => {
+        const { laneRows, tempoRow } = layoutRef.current;
+        return segmentRowAt(laneRows, y) !== undefined || (tempoRow !== null && y >= tempoRow.segmentTop && y < tempoRow.top);
+      };
+      const wasInSegments = pointerRef.current !== null && inLines(pointerRef.current);
       pointerRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-      const inSegments = segmentRowAt(layoutRef.current.laneRows, pointerRef.current.y);
-      container.classList.toggle('segmenting', inSegments !== undefined);
+      const inSegments = inLines(pointerRef.current);
+      container.classList.toggle('segmenting', inSegments);
+      const { tempoRow } = layoutRef.current;
+      const y = pointerRef.current.y;
+      container.classList.toggle('tempo-speeds', tempoRow !== null && y >= tempoRow.top && y < tempoRow.top + LANE_HEIGHT_PX);
       if (wasInSegments || inSegments) requestDraw();
     };
     const onLeave = () => {
       pointerRef.current = null;
-      container.classList.remove('segmenting');
+      container.classList.remove('segmenting', 'tempo-speeds');
       requestDraw();
     };
     container.addEventListener('pointermove', onMove);
@@ -2196,6 +2325,21 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     [requestDraw, updateChains, startPlayback, stopPlayback],
   );
 
+  /**
+   * Sets the speed typed for the segment being edited, or with nothing typed lets it play at the default again, and
+   * closes the field; returns false, leaving the field open, if the text is no speed.
+   */
+  const commitTempo = (text: string): boolean => {
+    const index = tempoEditRef.current;
+    if (index === null) return true;
+    const empty = text.trim() === '';
+    const value = empty ? null : parseBpm(text);
+    if (!empty && value === null) return false;
+    setTempoEdit(null);
+    setTempo((current) => setSegmentBpm(current, index, value));
+    return true;
+  };
+
   const deriveRuler = (parentId: number) => {
     const id = nextIdRef.current++;
     setRulers((current) => addSubRuler(current, parentId, id));
@@ -2270,6 +2414,39 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
           }}
         />
       ))}
+      {tempoRow && (
+        <div
+          className="lane-label tempo-label"
+          style={{ left: GUTTER_PADDING_PX, top: tempoRow.top, width: gutter - 2 * GUTTER_PADDING_PX, height: LANE_HEIGHT_PX }}
+          data-help="The BPM lane: click above to set or remove a segment line, click a segment to give it its own speed; the others play at the BPM of the tool bar"
+        >
+          BPM
+        </div>
+      )}
+      {tempoRow && tempoEdit !== null && (
+        <input
+          key={tempoEdit}
+          ref={tempoInputRef}
+          className="tempo-input"
+          style={{ top: tempoRow.top, height: LANE_HEIGHT_PX, ...tempoInputBox(tempoEdit, gutter) }}
+          defaultValue={tempo.bpms[tempoEdit] ?? ''}
+          placeholder={String(bpm)}
+          autoFocus
+          spellCheck={false}
+          autoComplete="off"
+          aria-label="Speed of this segment in BPM"
+          data-help={`Speed of this segment in BPM (${MIN_BPM}–${MAX_BPM}); left empty, it plays at the BPM of the tool bar. Enter sets it, Escape cancels`}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => e.currentTarget.classList.remove('invalid')}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setTempoEdit(null);
+            else if (e.key === 'Enter' && !commitTempo(e.currentTarget.value)) e.currentTarget.classList.add('invalid');
+          }}
+          onBlur={(e) => {
+            if (!commitTempo(e.currentTarget.value)) setTempoEdit(null);
+          }}
+        />
+      )}
       {laneRows.map(({ lane, top }) => (
         <VolumeLabel
           key={lane.id}

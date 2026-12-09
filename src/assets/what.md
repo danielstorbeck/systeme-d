@@ -6,7 +6,7 @@ A project is everything you work on at one time, saved in one file. It has a nam
 
 ## Worksheets
 
-A worksheet is one page of the project. Each worksheet has its own sub-rulers, rectangles, segment lines, view, borders and undo history, and each is exported on its own. The lanes and the tempo are shared by all worksheets, so you can try out variations of the same piece side by side. A worksheet has a name, which you can change in the Sheet field.
+A worksheet is one page of the project. Each worksheet has its own sub-rulers, rectangles, segment lines, BPM lane, view, borders and undo history, and each is exported on its own. The lanes and the default tempo are shared by all worksheets, so you can try out variations of the same piece side by side. A worksheet has a name, which you can change in the Sheet field.
 
 ## The main ruler and its sub-rulers
 
@@ -24,6 +24,10 @@ Lanes are the horizontal tracks below the rulers, one for each voice or instrume
 - a volume from 0 to 100 percent.
 
 A lane can be divided into segments by segment lines, for example to mark the phrases of a melody. Segment lines belong to the worksheet, so each worksheet can divide the same lane differently.
+
+## The BPM lane
+
+The BPM lane sits between the rulers and the other lanes; the "BPM lane" button shows and hides it. Its segment lines divide the time of the worksheet into segments, and each segment can have its own tempo. A segment without one plays at the project's tempo, the default. The tempos of the BPM lane apply to playback, to the MIDI export, where they become the tempo changes of the file, and to the score export. A tempo change holds for all lanes, so in the score each line of the BPM lane is also a bar line in every staff.
 
 ## Rectangles
 

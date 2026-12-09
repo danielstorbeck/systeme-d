@@ -34,6 +34,9 @@ interface ToolbarProps {
   /** Whether the lanes show their segment lines in an upper part. */
   segmentation: boolean;
   onSegmentationChange: (segmentation: boolean) => void;
+  /** Whether the BPM lane is shown below the rulers. */
+  bpmLane: boolean;
+  onBpmLaneChange: (bpmLane: boolean) => void;
   /** Called with every mode that is set, help included. */
   onModeChange: (mode: Mode) => void;
   /** Called when a mode is set, e.g. to select the top lane in lane mode. */
@@ -112,6 +115,8 @@ export function Toolbar({
   onNewLane,
   segmentation,
   onSegmentationChange,
+  bpmLane,
+  onBpmLaneChange,
   onModeChange,
   onModeEnter,
   onModeLeave,
@@ -674,10 +679,10 @@ export function Toolbar({
           />
         </label>
         <span className="toolbar-row-label">Lanes:</span>
-        <button type="button" className="toolbar-button toolbar-cell span-5" data-help="Add a lane below the others, in every worksheet" onClick={onNewLane}>
+        <button type="button" className="toolbar-button toolbar-cell span-4" data-help="Add a lane below the others, in every worksheet" onClick={onNewLane}>
           New lane
         </button>
-        <label className="toolbar-field toolbar-cell span-5">
+        <label className="toolbar-field toolbar-cell span-4">
           Key:
           <select
             className="toolbar-select"
@@ -711,7 +716,7 @@ export function Toolbar({
             </optgroup>
           </select>
         </label>
-        <label className="toolbar-field toolbar-cell span-5">
+        <label className="toolbar-field toolbar-cell span-4">
           Sound:
           <select
             className="toolbar-select"
@@ -732,7 +737,7 @@ export function Toolbar({
         </label>
         <button
           type="button"
-          className={segmentation ? 'toolbar-button toggle on toolbar-cell span-5' : 'toolbar-button toggle toolbar-cell span-5'}
+          className={segmentation ? 'toolbar-button toggle on toolbar-cell span-4' : 'toolbar-button toggle toolbar-cell span-4'}
           aria-pressed={segmentation}
           data-help={
             segmentation
@@ -742,6 +747,19 @@ export function Toolbar({
           onClick={() => onSegmentationChange(!segmentation)}
         >
           Segmentation
+        </button>
+        <button
+          type="button"
+          className={bpmLane ? 'toolbar-button toggle on toolbar-cell span-4' : 'toolbar-button toggle toolbar-cell span-4'}
+          aria-pressed={bpmLane}
+          data-help={
+            bpmLane
+              ? 'Hide the BPM lane; the speeds set in it still apply'
+              : 'Show the BPM lane below the rulers: click its upper part to set or remove a segment line, click a segment to give it its own speed'
+          }
+          onClick={() => onBpmLaneChange(!bpmLane)}
+        >
+          BPM lane
         </button>
         <span className="toolbar-row-label">Sheet:</span>
         <label className="toolbar-field toolbar-cell span-4">
@@ -765,7 +783,7 @@ export function Toolbar({
         <button
           type="button"
           className="toolbar-button toolbar-cell span-4"
-          data-help="Copy this worksheet, with its sub-rulers, rectangles and segment lines, and go to the copy"
+          data-help="Copy this worksheet, with its sub-rulers, rectangles, segment lines and BPM lane, and go to the copy"
           onClick={onCopySheet}
         >
           Copy sheet
@@ -872,6 +890,7 @@ export function Toolbar({
               <li>Roll the wheel over a rectangle to change its pitch.</li>
               <li>Click a lane name to select the lane; roll the wheel over its volume to change it.</li>
               <li>With &quot;Segmentation&quot; on, click above a lane to set or remove a segment line.</li>
+              <li>With &quot;BPM lane&quot; on, click its upper part to set or remove a segment line, and a segment to type its own speed.</li>
             </ul>
             <p className="hint">With mouse and keyboard:</p>
             <ul className="hint">

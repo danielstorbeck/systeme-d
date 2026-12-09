@@ -474,6 +474,38 @@ ul.hint {
   cursor: pointer;
 }
 
+/* The lower part of the BPM lane, where a click opens the field for a segment's speed. */
+.workspace.tempo-speeds {
+  cursor: text;
+}
+
+.tempo-label {
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  cursor: default;
+  user-select: none;
+}
+
+/* The field for the speed of a segment of the BPM lane, over that segment. */
+.tempo-input {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 6px;
+  border: 1px solid var(--ruler-color-0);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 600 12px system-ui, sans-serif;
+  text-align: center;
+}
+
+.tempo-input.invalid {
+  border-color: var(--error);
+  outline-color: var(--error);
+}
+
 /* Same width for "Play" and "Stop", so the controls after it don't jump. */
 .toolbar-button.play {
   min-width: 64px;
