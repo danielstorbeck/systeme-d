@@ -100,6 +100,7 @@ export type Command =
   | { action: 'overwrite' }
   | { action: 'trim' }
   | { action: 'paste' }
+  | { action: 'placement' }
   | { action: 'pitch' }
   | { action: 'text' }
   | { action: 'lyric' }
@@ -170,15 +171,15 @@ const BINDINGS: Record<Mode, Binding[]> = {
     {
       key: 'c',
       command: { action: 'copy' },
-      description: 'copy the highlighted rectangle: its pitch, its text and its length in intervals of the ruler it was drawn with',
+      description: 'copy the highlighted rectangle with its content, its length and the rulers its edges lie on',
     },
     {
       key: 'p',
       command: { action: 'cursor' },
       description:
-        'show or hide the paste cursor; needs something copied and a selected ruler. It starts on the highlighted rectangle, or on the top lane at the left of the view',
+        'show or hide the paste cursor; needs something copied. It starts at the highlighted rectangle, or on the top lane at the left of the view, and h and l move it to its previous or next place. The Placement field (r in pattern mode) says how: Exact keeps every edge on a line of its own ruler, so the cursor only stops where all edges land on their lines; Free stops on the lines of the selected ruler and keeps the lengths, an edge off its ruler taking another ruler with a line there; Quantized moves every edge to the nearest line of the selected ruler, dropping rectangles whose edges meet; Scaled stretches or squeezes the copy so that the ruler of the start of its leftmost rectangle becomes the selected ruler',
     },
-    { key: 'v', command: { action: 'paste' }, description: 'paste the copy where the paste cursor is, if the place is free (green)' },
+    { key: 'v', command: { action: 'paste' }, description: 'paste the copy where the paste cursor is, if the place is free (green); a copy that quantizing drops is outlined faintly and cannot be pasted' },
   ],
   content: [
     { key: 'h', command: { action: 'highlight', direction: 'left' }, description: 'highlight the rectangle to the left on the same lane' },
@@ -253,8 +254,8 @@ const BINDINGS: Record<Mode, Binding[]> = {
     },
   ],
   pattern: [
-    { key: 'h', command: { action: 'highlight', direction: 'left' }, description: 'move the select cursor to the rectangle to the left on its lane, between the borders; while the paste cursor is shown, move it to the previous mark of the selected ruler (the main ruler if none is selected)' },
-    { key: 'l', command: { action: 'highlight', direction: 'right' }, description: 'move the select cursor to the rectangle to the right on its lane, between the borders; while the paste cursor is shown, move it to the next mark of the selected ruler (the main ruler if none is selected)' },
+    { key: 'h', command: { action: 'highlight', direction: 'left' }, description: 'move the select cursor to the rectangle to the left on its lane, between the borders; while the paste cursor is shown, move it to its previous place: in Exact placement by the period all the edges\' rulers share, otherwise to the previous mark of the selected ruler (the main ruler if none is selected)' },
+    { key: 'l', command: { action: 'highlight', direction: 'right' }, description: 'move the select cursor to the rectangle to the right on its lane, between the borders; while the paste cursor is shown, move it to its next place: in Exact placement by the period all the edges\' rulers share, otherwise to the next mark of the selected ruler (the main ruler if none is selected)' },
     {
       key: 'j',
       command: { action: 'highlight', direction: 'down' },
@@ -291,7 +292,7 @@ const BINDINGS: Record<Mode, Binding[]> = {
       key: 'p',
       command: { action: 'cursor' },
       description:
-        'show or hide the paste cursor; needs a copied pattern. It is as wide as the pattern and covers as many lanes as it, starting right of the right border (or of the rightmost rectangle without borders), on the lanes the pattern was copied from. It is green where the space is empty and red where a rectangle is in the way. While another kind of paste cursor (i, o or t) is shown, switch to this one',
+        'show or hide the paste cursor; needs a copied pattern. It is as wide as the pattern (scaled in Scaled placement) and covers as many lanes as it, at its first place right of the right border (or of the rightmost rectangle without borders), on the lanes the pattern was copied from. It is green where the space is empty and red where a rectangle is in the way; rectangles that quantizing drops are outlined faintly. While another kind of paste cursor (i, o or t) is shown, switch to this one. The Placement field (r in pattern mode) says how: Exact keeps every edge on a line of its own ruler, so the cursor only stops where all edges land on their lines; Free stops on the lines of the selected ruler and keeps the lengths, an edge off its ruler taking another ruler with a line there; Quantized moves every edge to the nearest line of the selected ruler, dropping rectangles whose edges meet; Scaled stretches or squeezes the copy so that the ruler of the start of its leftmost rectangle becomes the selected ruler',
     },
     {
       key: 'i',
@@ -315,7 +316,7 @@ const BINDINGS: Record<Mode, Binding[]> = {
       key: 'v',
       command: { action: 'paste' },
       description:
-        'paste the pattern where the paste cursor is, if the space is empty (green); with the integrating cursor of i, paste only its green rectangles, into the empty places between the rectangles already there; with the overwriting cursor of o, paste all its rectangles, deleting the red ones in their way; with the trimming cursor of t, paste all its rectangles, shortening or splitting those in their way so that just their places are freed. The cursor then moves on by its width, so that repeated v pastes the pattern again and again in a row',
+        'paste the pattern where the paste cursor is, if the space is empty (green); with the integrating cursor of i, paste only its green rectangles, into the empty places between the rectangles already there; with the overwriting cursor of o, paste all its rectangles, deleting the red ones in their way; with the trimming cursor of t, paste all its rectangles, shortening or splitting those in their way so that just their places are freed. The cursor then moves on to its first place after the pasted pattern, so that repeated v pastes the pattern again and again in a row',
     },
     {
       key: 'z',
@@ -323,6 +324,11 @@ const BINDINGS: Record<Mode, Binding[]> = {
       description: 'undo the last change to the chosen rectangles or the last cut, which puts the rectangles back, one step at a time; while the paste cursor is shown, undo the last paste instead and move the cursor back. Leaving pattern mode forgets them',
     },
     { key: 'y', command: { action: 'redo' }, description: 'redo the last undone change to the chosen rectangles or cut; while the paste cursor is shown, redo the last undone paste, if its space is still empty (an overwriting paste deletes what is in its way again)' },
+    {
+      key: 'r',
+      command: { action: 'placement' },
+      description: 'switch the placement of pastes, here and in depeche mode: Exact, Free, Quantized, Scaled, then Exact again (see p)',
+    },
   ],
   help: [
     { key: 'j', command: { action: 'scroll', offset: 1 }, description: 'scroll down' },
@@ -341,11 +347,11 @@ const BINDINGS: Record<Mode, Binding[]> = {
     { key: 'Esc', command: { action: 'leave' }, description: 'close the what box and go back to the previous mode' },
   ],
   extension: [
-    { key: 's', command: { action: 'resize', side: 'left', offset: -1 }, description: 'move the left edge of the highlighted rectangle to the previous mark of the selected ruler' },
-    { key: 'g', command: { action: 'resize', side: 'left', offset: 1 }, description: 'move the left edge of the highlighted rectangle to the next mark of the selected ruler' },
-    { key: 'h', command: { action: 'resize', side: 'right', offset: -1 }, description: 'move the right edge of the highlighted rectangle to the previous mark of the selected ruler' },
-    { key: 'l', command: { action: 'resize', side: 'right', offset: 1 }, description: 'move the right edge of the highlighted rectangle to the next mark of the selected ruler' },
-    { key: 'z', command: { action: 'undo' }, description: 'undo the last resize, one step at a time; leaving extension mode forgets them' },
+    { key: 's', command: { action: 'resize', side: 'left', offset: -1 }, description: 'move the left edge of the highlighted rectangle to the previous mark of the selected ruler, which it then lies on' },
+    { key: 'g', command: { action: 'resize', side: 'left', offset: 1 }, description: 'move the left edge of the highlighted rectangle to the next mark of the selected ruler, which it then lies on; it cannot reach the right edge' },
+    { key: 'h', command: { action: 'resize', side: 'right', offset: -1 }, description: 'move the right edge of the highlighted rectangle to the previous mark of the selected ruler, which it then lies on; it cannot reach the left edge' },
+    { key: 'l', command: { action: 'resize', side: 'right', offset: 1 }, description: 'move the right edge of the highlighted rectangle to the next mark of the selected ruler, which it then lies on' },
+    { key: 'z', command: { action: 'undo' }, description: 'undo the last resize, with the ruler the edge lay on before, one step at a time; leaving extension mode forgets them' },
   ],
   lane: listBindings('lane', { key: 'n', command: { action: 'create' }, description: 'create a new lane at the bottom' }),
   ruler: listBindings('ruler', {
@@ -399,7 +405,7 @@ const BINDINGS: Record<Mode, Binding[]> = {
 const RECTANGLE_KEYS: KeyHelp[] = [
   { keys: 'Arrow keys', description: 'move the highlight between rectangles' },
   { keys: 'd', description: 'delete the highlighted rectangle' },
-  { keys: 'r', description: 'recreate the ruler the highlighted rectangle was drawn with' },
+  { keys: 'r', description: 'recreate the rulers the edges of the highlighted rectangle lie on, and select the ruler of its left edge' },
 ];
 
 /** Keys a mode reads that aren't commands. */

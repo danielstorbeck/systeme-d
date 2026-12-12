@@ -23,14 +23,14 @@ import { emptyWorksheet, storedLanes, type Worksheet } from '../ruler/worksheets
 import { EMPTY_TEMPO } from '../tempo';
 
 const rulers = setRatio(addSubRuler(INITIAL_RULERS, 0, 1), 1, { m: 3, n: 2 });
-const blocks = [{ id: 4, laneId: 2, start: 1, end: 5 / 3, chainId: 7, pitch: 64, text: 'la', lyric: 'la', chord: [4, 7] }];
+const blocks = [{ id: 4, laneId: 2, start: 1, end: 5 / 3, startChainId: 7, endChainId: 7, pitch: 64, text: 'la', lyric: 'la', chord: [4, 7] }];
 const chains = [{ id: 7, chain: chainOf(rulers, 1) }];
 const sheet: Worksheet = { id: 1, name: 'Verse', rulers, blocks, chains, segments: { 2: [1.5, 3] }, tempo: { lines: [2], bpms: [null, 90] }, view: { offsetX: 0.5, scale: 40 } };
 const lanes = storedLanes(addLane([], 2, 1));
 const state: WorkspaceState = {
   lanes,
   lanesCreated: 1,
-  worksheets: [sheet, { ...emptyWorksheet(3, 'Chorus', sheet.view), blocks: [{ ...blocks[0], id: 9, chainId: 1 }], chains: [{ id: 1, chain: [] }] }],
+  worksheets: [sheet, { ...emptyWorksheet(3, 'Chorus', sheet.view), blocks: [{ ...blocks[0], id: 9, end: 2, startChainId: 1, endChainId: 1 }], chains: [{ id: 1, chain: [] }] }],
   currentWorksheetId: 3,
 };
 const doc = toDocument('Song', state);
@@ -69,6 +69,26 @@ class MemoryStorage {
 describe('project documents', () => {
   it('survive a round trip through JSON', () => {
     expect(parseProject(serializeProject(doc))).toEqual(doc);
+  });
+
+  it('leave out the end edge’s chain when it is the start edge’s', () => {
+    const differing = { ...doc, currentWorksheetId: 1, worksheets: [{ ...sheet, blocks: [{ ...blocks[0], endChainId: 8 }], chains: [...chains, { id: 8, chain: [{ ratio: { m: 3, n: 1 }, offset: 0 }] }] }] };
+    const saved = (d: typeof doc) => JSON.parse(serializeProject(d)).worksheets[0].blocks[0];
+    expect(saved(doc)).not.toHaveProperty('endChainId');
+    expect(saved(differing).endChainId).toBe(8);
+    expect(parseProject(serializeProject(differing))).toEqual(differing);
+  });
+
+  it('give each edge of a version 2 block a chain it is on, moving nothing', () => {
+    const { startChainId: _s, endChainId: _e, ...old } = blocks[0];
+    // Chain 7 is the 3:2 ruler, with lines at 1, 5/3, 7/3, …: block 4 ends between them, block 5 on the main ruler.
+    const version2 = { ...doc, version: 2, currentWorksheetId: 1, worksheets: [{ ...sheet, blocks: [{ ...old, end: 1.5, chainId: 7 }, { ...old, id: 5, start: 5 / 3, end: 4, chainId: 7 }] }] };
+    const [parsed] = parseProject(JSON.stringify(version2)).worksheets;
+    expect(parsed.blocks.map(({ id, start, end, startChainId, endChainId }) => ({ id, start, end, startChainId, endChainId }))).toEqual([
+      { id: 4, start: 1, end: 1.5, startChainId: 7, endChainId: 8 },
+      { id: 5, start: 5 / 3, end: 4, startChainId: 7, endChainId: 9 },
+    ]);
+    expect(parsed.chains).toEqual([...chains, { id: 8, chain: [{ ratio: { m: 2, n: 1 }, offset: 0 }] }, { id: 9, chain: [] }]);
   });
 
   it('keep the playback speed, defaulting to 120 BPM for projects saved before playback', () => {

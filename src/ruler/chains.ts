@@ -38,7 +38,7 @@ export function chainGrid(chain: RulerChain): Grid {
   return grid;
 }
 
-function sameChain(a: RulerChain, b: RulerChain): boolean {
+export function sameChain(a: RulerChain, b: RulerChain): boolean {
   return (
     a.length === b.length &&
     a.every((link, i) => link.ratio.m === b[i].ratio.m && link.ratio.n === b[i].ratio.n && link.offset === b[i].offset)
@@ -77,8 +77,8 @@ export function mergeChain(
   return { rulers: merged, id: parentId };
 }
 
-/** Keeps only the chains still referenced by some block. */
-export function pruneChains(pool: PooledChain[], blocks: { chainId: number }[]): PooledChain[] {
-  const used = new Set(blocks.map((b) => b.chainId));
+/** Keeps only the chains still referenced by an edge of some block. */
+export function pruneChains(pool: PooledChain[], blocks: { startChainId: number; endChainId: number }[]): PooledChain[] {
+  const used = new Set(blocks.flatMap((b) => [b.startChainId, b.endChainId]));
   return pool.every((entry) => used.has(entry.id)) ? pool : pool.filter((entry) => used.has(entry.id));
 }

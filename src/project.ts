@@ -4,7 +4,8 @@ import { DEFAULT_PITCH, isPitch } from './pitch';
 import { DEFAULT_BPM, isBpm } from './playback';
 import { DEFAULT_SOUND, isSound } from './sound';
 import { DEFAULT_LYRIC, DEFAULT_TEXT, isVoiceText } from './xsampa';
-import type { PooledChain } from './ruler/chains';
+import { findChain, type PooledChain } from './ruler/chains';
+import { keepOrAttribute } from './ruler/edges';
 import { DEFAULT_VOLUME, isVolume, type Block, type Lane, type StoredLane } from './ruler/lanes';
 import { isSegments } from './ruler/segments';
 import { MAIN_RULER_ID, type Ratio, type RulerNode } from './ruler/rulers';
@@ -31,8 +32,11 @@ export interface ProjectDocument extends WorkspaceState {
   bpm: number;
 }
 
-/** Version 2 has worksheets; version 1 had one set of rulers, blocks and chains and kept the segment lines in the lanes. */
-export const PROJECT_VERSION = 2;
+/**
+ * Version 3 gives each edge of a rectangle its own ruler chain; version 2 had one chain per rectangle; version 1 had one
+ * set of rulers, blocks and chains and kept the segment lines in the lanes.
+ */
+export const PROJECT_VERSION = 3;
 export const DEFAULT_PROJECT_NAME = 'composition';
 /** The name of the project "New" starts. */
 export const NEW_PROJECT_NAME = 'unnamed';
@@ -52,7 +56,18 @@ export function toDocument(name: string, state: WorkspaceState, bpm: number = DE
 }
 
 export function serializeProject(doc: ProjectDocument): string {
-  return JSON.stringify(doc, null, 2);
+  return JSON.stringify(compact(doc), null, 2);
+}
+
+/** The document as it is saved: a block whose edges are on one ruler leaves out the end edge's chain id. */
+function compact(doc: ProjectDocument) {
+  return {
+    ...doc,
+    worksheets: doc.worksheets.map((sheet) => ({
+      ...sheet,
+      blocks: sheet.blocks.map(({ endChainId, ...block }) => (endChainId === block.startChainId ? block : { ...block, endChainId })),
+    })),
+  };
 }
 
 /** Reads a project document, throwing an Error that says what is wrong if the text isn't one. */
@@ -64,7 +79,7 @@ export function parseProject(text: string): ProjectDocument {
     throw new Error('The file is not valid JSON.');
   }
   if (!isObject(data)) throw new Error('The file does not contain a project.');
-  if (data.version !== PROJECT_VERSION && data.version !== 1) {
+  if (data.version !== PROJECT_VERSION && data.version !== 2 && data.version !== 1) {
     throw new Error(`Unsupported project version ${JSON.stringify(data.version)}; expected ${PROJECT_VERSION}.`);
   }
   const { name, bpm, lanes, lanesCreated } = data;
@@ -129,19 +144,46 @@ function parseWorksheet(data: unknown, prefix: string): Worksheet {
     name,
     rulers,
     // Blocks saved before they had a pitch, a text, a lyric or a chord get the defaults.
-    blocks: blocks.map((block) => ({
-      ...block,
-      pitch: block.pitch ?? DEFAULT_PITCH,
-      text: block.text ?? DEFAULT_TEXT,
-      lyric: block.lyric ?? DEFAULT_LYRIC,
-      chord: block.chord ?? [],
-    })),
-    chains,
+    ...edgeChains(
+      blocks.map(({ chainId, ...block }) => ({
+        ...block,
+        startChainId: block.startChainId ?? chainId!,
+        endChainId: block.endChainId ?? block.startChainId ?? chainId!,
+        pitch: block.pitch ?? DEFAULT_PITCH,
+        text: block.text ?? DEFAULT_TEXT,
+        lyric: block.lyric ?? DEFAULT_LYRIC,
+        chord: block.chord ?? [],
+      })),
+      chains,
+      rulers,
+    ),
     segments: segments as Record<number, number[]>,
     // Worksheets saved before the BPM lane get an empty one.
     tempo: tempo ?? EMPTY_TEMPO,
     view: clampView({ offsetX: view.offsetX, scale: view.scale }),
   };
+}
+
+/**
+ * Makes each edge of the blocks lie on a line of its chain: an edge that doesn't (in projects saved before edges had
+ * their own chains, where a block could be resized with another ruler or pasted off its ruler's lines) takes the
+ * coarsest ruler of the worksheet that has a line there, or else a q:1 sub-ruler of the main ruler. Nothing moves.
+ */
+function edgeChains(blocks: Block[], chains: PooledChain[], rulers: RulerNode[]): { blocks: Block[]; chains: PooledChain[] } {
+  const pool = [...chains];
+  let nextId = Math.max(0, ...chains.map((c) => c.id)) + 1;
+  const fix = (chainId: number, x: number): number => {
+    const pooled = pool.find((c) => c.id === chainId);
+    if (!pooled) return chainId;
+    const chain = keepOrAttribute(pooled.chain, x, rulers);
+    if (chain === pooled.chain) return chainId;
+    const found = findChain(pool, chain);
+    if (found) return found.id;
+    pool.push({ id: nextId, chain });
+    return nextId++;
+  };
+  const fixed = blocks.map((b) => ({ ...b, startChainId: fix(b.startChainId, b.start), endChainId: fix(b.endChainId, b.end) }));
+  return { blocks: fixed, chains: pool };
 }
 
 /**
@@ -245,7 +287,7 @@ export function loadAutosave(storage: Storage | undefined = safeLocalStorage()):
 
 export function saveAutosave(doc: ProjectDocument, storage: Storage | undefined = safeLocalStorage()): void {
   try {
-    storage?.setItem(AUTOSAVE_KEY, JSON.stringify(doc));
+    storage?.setItem(AUTOSAVE_KEY, JSON.stringify(compact(doc)));
   } catch (error) {
     // Storage may be full or disabled; the work is still there until the page closes.
     console.warn('Autosave failed:', error);
@@ -299,7 +341,7 @@ function checkWorksheet({ rulers, blocks, chains }: Worksheet, lanes: StoredLane
   const laneIds = new Set(lanes.map((l) => l.id));
   const chainIds = new Set(chains.map((c) => c.id));
   check(
-    blocks.every((b) => laneIds.has(b.laneId) && chainIds.has(b.chainId)),
+    blocks.every((b) => laneIds.has(b.laneId) && chainIds.has(b.startChainId) && chainIds.has(b.endChainId)),
     'blocks (unknown lane or chain)',
   );
 }
@@ -349,7 +391,8 @@ function isLane(
 /** A block, possibly without a pitch, text, lyric or chord as in projects saved before blocks had them. */
 function isBlock(
   value: unknown,
-): value is Omit<Block, 'pitch' | 'text' | 'lyric' | 'chord'> & Partial<Pick<Block, 'pitch' | 'text' | 'lyric' | 'chord'>> {
+): value is Omit<Block, 'pitch' | 'text' | 'lyric' | 'chord' | 'startChainId' | 'endChainId'> &
+  Partial<Pick<Block, 'pitch' | 'text' | 'lyric' | 'chord' | 'startChainId' | 'endChainId'>> & { chainId?: number } {
   return (
     isObject(value) &&
     (value.chord === undefined || isChord(value.chord)) &&
@@ -358,7 +401,8 @@ function isBlock(
     (value.lyric === undefined || typeof value.lyric === 'string') &&
     isCount(value.id) &&
     isCount(value.laneId) &&
-    isCount(value.chainId) &&
+    // Version 3 has a chain for each edge (the end's left out if it is the start's), earlier versions one for the block.
+    ((isCount(value.startChainId) && (value.endChainId === undefined || isCount(value.endChainId))) || isCount(value.chainId)) &&
     isFiniteNumber(value.start) &&
     isFiniteNumber(value.end) &&
     value.start < value.end

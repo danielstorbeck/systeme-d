@@ -89,7 +89,7 @@ describe('chain pool', () => {
   });
 
   it('drops chains that no block refers to any more', () => {
-    expect(pruneChains(pool, [{ chainId: 2 }]).map((c) => c.id)).toEqual([2]);
-    expect(pruneChains(pool, [{ chainId: 1 }, { chainId: 2 }])).toBe(pool);
+    expect(pruneChains(pool, [{ startChainId: 2, endChainId: 2 }]).map((c) => c.id)).toEqual([2]);
+    expect(pruneChains(pool, [{ startChainId: 1, endChainId: 1 }, { startChainId: 2, endChainId: 2 }])).toBe(pool);
   });
 });

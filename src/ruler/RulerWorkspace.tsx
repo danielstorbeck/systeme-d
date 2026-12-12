@@ -24,8 +24,6 @@ import {
   addLane,
   neighbourBlock,
   centreMostBlock,
-  copyBlock,
-  cursorSpan,
   isFree,
   spanAfter,
   neighbourMark,
@@ -43,7 +41,6 @@ import {
   neighbourLane,
   type Block,
   type BlockContent,
-  type CopiedBlock,
   type Direction,
   type Lane,
   type StoredLane,
@@ -93,6 +90,13 @@ import {
   pasteLanes,
   pasteSpaceFree,
   pastedRectangles,
+  cursorAfter,
+  cursorGrid,
+  firstCursorX,
+  pasteBox,
+  placeRectangles,
+  type Placement,
+  type PlacementContext,
   shiftPasteCursor,
   startPasteCursor,
   type PasteCursor,
@@ -196,6 +200,8 @@ interface RulerWorkspaceProps {
    * part opens a field for the speed of the segment there. Its speeds apply whether it is shown or not.
    */
   bpmLane?: boolean;
+  /** How pastes place what was copied against the rulers (see Placement). */
+  placement?: Placement;
   /** Called with the worksheets, in order, and the current one's id whenever they change. */
   onWorksheetsChange?: (worksheets: WorksheetEntry[], currentId: number) => void;
 }
@@ -245,14 +251,17 @@ const INITIAL_MARK_COUNT = 10;
 const SELECTED_LINE_WIDTH = 2;
 /** The borders of border mode. */
 const BORDER_LINE_WIDTH = 2;
-/** A deleted block, and the pooled chain that left the pool with it if it was the chain's last block. */
+/** A deleted block, and the pooled chains that left the pool with it, those no other block referred to. */
 interface BlockDeletion {
   block: Block;
-  chain?: PooledChain;
+  chains: PooledChain[];
 }
 
-/** Where next mode's green line is: at the right end of a block, or at x on a lane after an empty space. */
-type NextAnchor = { blockId: number } | { laneId: number; x: number };
+/**
+ * Where next mode's green line is: at the right end of a block, or at x on a lane after an empty space, on a line of
+ * the ruler the chain describes, which the start of a rectangle put there lies on.
+ */
+type NextAnchor = { blockId: number } | { laneId: number; x: number; chain: RulerChain };
 /**
  * A space or rectangle put in next mode: where the green line was before and after, and what was highlighted
  * before; for a rectangle its id, and once undone the rectangle as it was taken out.
@@ -352,6 +361,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     mode = 'depeche',
     segmentation = false,
     bpmLane = false,
+    placement = 'exact',
     onWorksheetsChange,
   },
   ref,
@@ -424,21 +434,33 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     const selected = nodes.find((node) => node.selected);
     return selected && chainOf(nodes, selected.id);
   };
-  // What c copied stays until something else is copied. While the paste cursor is shown, its left edge snaps to
-  // the selected ruler's mark nearest x.
-  const copiedRef = useRef<CopiedBlock | null>(null);
+  const placementRef = useRef(placement);
+  placementRef.current = placement;
+  /** How a paste places a copy now: the placement, the rulers, and the selected ruler's chain (the main ruler's if none is). */
+  const placementContext = (): PlacementContext => ({
+    placement: placementRef.current,
+    rulers: layoutRef.current.rows.map((row) => row.node),
+    selected: selectedChain() ?? [],
+  });
+  // What c copied stays until something else is copied: a pattern of one rectangle, which the paste cursor places
+  // like pattern mode's, with the current placement.
+  const copiedRef = useRef<Pattern | null>(null);
   const pasteCursorRef = useRef<{ laneId: number; x: number } | null>(null);
-  /** Where the paste cursor is, with whether the copy fits there; undefined while it is hidden. */
+  /**
+   * Where the paste cursor puts the copy, with whether its place is free; undefined while it is hidden. A copy that
+   * quantizing drops shows where it would be and is never free.
+   */
   const pasteCursorSpan = () => {
     const cursor = pasteCursorRef.current;
     const copied = copiedRef.current;
-    const chain = selectedChain();
-    if (!cursor || !copied || !chain) return undefined;
+    if (!cursor || !copied) return undefined;
     const { laneRows, blocks } = layoutRef.current;
     const laneRow = laneRows.find((row) => row.lane.id === cursor.laneId);
     if (!laneRow) return undefined;
-    const span = cursorSpan(chainGrid(chain), cursor.x, copied.intervals);
-    return { laneRow, chain, span, free: isFree(blocks, cursor.laneId, span) };
+    const [placed] = placeRectangles(copied, [cursor.laneId], { top: 0, x: cursor.x }, placementContext());
+    if (!placed) return undefined;
+    const span = { start: placed.start, end: placed.end };
+    return { laneRow, placed, span, free: !placed.dropped && isFree(blocks, cursor.laneId, span) };
   };
   /**
    * Next mode's green line: at the right end of a block, or at x after an empty space; the digits typed for the
@@ -453,7 +475,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     if ('x' in next.anchor) return next.anchor;
     const { blockId } = next.anchor;
     const block = layoutRef.current.blocks.find((b) => b.id === blockId);
-    return block && { laneId: block.laneId, x: block.end };
+    const chain = block && chainsRef.current.find((entry) => entry.id === block.endChainId)?.chain;
+    return block && chain && { laneId: block.laneId, x: block.end, chain };
   };
   /** The place the typed length covers after the green line, with whether it is free; undefined without one. */
   const nextCursor = () => {
@@ -465,7 +488,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     const laneRow = laneRows.find((row) => row.lane.id === line.laneId);
     if (!laneRow) return undefined;
     const span = spanAfter(line.x, chainGrid(chain), intervals);
-    return { laneRow, chain, span, free: isFree(blocks, line.laneId, span) };
+    return { laneRow, startChain: line.chain, chain, span, free: isFree(blocks, line.laneId, span) };
   };
   /**
    * Pattern mode's select cursor and the chosen rectangles' ids; the choice is kept when pattern mode is left, and
@@ -528,15 +551,18 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     if (!lanes) return undefined;
     const rows = laneRows.filter((row) => lanes.includes(row.lane.id));
     const kind = patternPasteKindRef.current;
+    const context = placementContext();
     const rectangles =
       kind === 'integrate' || kind === 'trim'
-        ? integratedRectangles(blocks, pattern, laneIds, cursor)
-        : pastedRectangles(pattern, laneIds, cursor).map((r) => ({ ...r, free: true }));
+        ? integratedRectangles(blocks, pattern, laneIds, cursor, context)
+        : pastedRectangles(pattern, laneIds, cursor, context).map((r) => ({ ...r, free: true }));
+    const dropped = placeRectangles(pattern, laneIds, cursor, context).filter((r) => r.dropped);
     const put = kind === 'integrate' ? rectangles.filter((r) => r.free) : rectangles;
-    const free = kind === 'whole' ? pasteSpaceFree(blocks, pattern, laneIds, cursor) : put.length > 0;
-    const overwritten = kind === 'overwrite' ? overwrittenBlocks(blocks, pattern, laneIds, cursor) : [];
-    const trimmed = kind === 'trim' ? trimmedBlocks(blocks, pattern, laneIds, cursor) : [];
-    return { cursor, pattern, rows, free, kind, rectangles, put, overwritten, trimmed };
+    const free = kind === 'whole' ? pasteSpaceFree(blocks, pattern, laneIds, cursor, context) : put.length > 0;
+    const overwritten = kind === 'overwrite' ? overwrittenBlocks(blocks, pattern, laneIds, cursor, context) : [];
+    const trimmed = kind === 'trim' ? trimmedBlocks(blocks, pattern, laneIds, cursor, context) : [];
+    const box = pasteBox(pattern, context, cursor.x);
+    return { cursor, pattern, rows, free, kind, rectangles, put, overwritten, trimmed, dropped, box };
   };
   const sizeRef = useRef({ width: 0, height: 0 });
   const frameRef = useRef(0);
@@ -891,7 +917,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     // overwriting is the existing rectangle, as that is deleted.
     const pastePlace = patternPastePlace();
     if (pastePlace) {
-      const { cursor, pattern, rows, free, kind, rectangles, overwritten } = pastePlace;
+      const { rows, free, kind, rectangles, overwritten, dropped, box } = pastePlace;
       const integrate = kind !== 'whole';
       const colours = (ok: boolean) => {
         ctx.fillStyle = style.getPropertyValue(ok ? '--paste-free-fill' : '--paste-taken-fill').trim() || 'transparent';
@@ -904,7 +930,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         ctx.setLineDash([6, 4]);
       }
       ctx.lineWidth = SELECTED_LINE_WIDTH;
-      for (const row of rows) drawBlock(ctx, viewRef.current, row.top, LANE_HEIGHT_PX, cursor.x, cursor.x + pattern.width, '', ink);
+      for (const row of rows) drawBlock(ctx, viewRef.current, row.top, LANE_HEIGHT_PX, box.start, box.end, '', ink);
       ctx.fillStyle = 'transparent';
       ctx.lineWidth = 1;
       ctx.setLineDash(integrate ? [] : [3, 3]);
@@ -916,6 +942,13 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       for (const r of rectangles) {
         const row = rows.find((candidate) => candidate.lane.id === r.laneId);
         if (integrate) colours(r.free);
+        if (row) drawBlock(ctx, viewRef.current, row.top, LANE_HEIGHT_PX, r.start, r.end, '', ink);
+      }
+      // Rectangles that quantizing drops are outlined faintly where they would have been.
+      ctx.strokeStyle = style.getPropertyValue('--muted').trim() || ink;
+      ctx.setLineDash([2, 3]);
+      for (const r of dropped) {
+        const row = rows.find((candidate) => candidate.lane.id === r.laneId);
         if (row) drawBlock(ctx, viewRef.current, row.top, LANE_HEIGHT_PX, r.start, r.end, '', ink);
       }
       ctx.setLineDash([]);
@@ -1075,7 +1108,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   const rulerUndoStackRef = useRef<RulerRemoval[]>([]);
   const rulerRedoStackRef = useRef<RulerRemoval[]>([]);
   /** The edges of each block before each resize of the current visit to extension mode, last one last. */
-  const extensionUndoStackRef = useRef<Pick<Block, 'id' | 'start' | 'end'>[]>([]);
+  const extensionUndoStackRef = useRef<(Pick<Block, 'id' | 'start' | 'end'> & { startChain: PooledChain; endChain: PooledChain })[]>([]);
   /** Deleted blocks, each with the pooled chain that left the pool with it, if it was the chain's last block. */
   const deletionUndoStackRef = useRef<BlockDeletion[]>([]);
   const deletionRedoStackRef = useRef<BlockDeletion[]>([]);
@@ -1352,18 +1385,27 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     }
   };
 
-  /** Adds a block drawn with the ruler described by the chain, pooling the chain if it is new; returns its id. */
+  /** The id of the chain in the pool, pooling a copy of it if it is new. */
+  const poolChain = (chain: RulerChain): number => {
+    const pooled = findChain(chainsRef.current, chain);
+    if (pooled) return pooled.id;
+    const id = nextChainIdRef.current++;
+    updateChains([...chainsRef.current, { id, chain: structuredClone(chain) }]);
+    return id;
+  };
+
+  /** Adds a block whose edges lie on lines of the rulers the chains describe; returns its id. */
   const addBlock = (
     laneId: number,
     span: { start: number; end: number },
-    chain: RulerChain,
+    startChain: RulerChain,
+    endChain: RulerChain,
     { pitch, text, lyric, chord }: BlockContent,
   ) => {
-    const pooled = findChain(chainsRef.current, chain);
-    const chainId = pooled?.id ?? nextChainIdRef.current++;
-    if (!pooled) updateChains([...chainsRef.current, { id: chainId, chain }]);
+    const startChainId = poolChain(startChain);
+    const endChainId = poolChain(endChain);
     const id = nextBlockIdRef.current++;
-    setBlocks((current) => [...current, { id, laneId, ...span, chainId, pitch, text, lyric, chord }]);
+    setBlocks((current) => [...current, { id, laneId, ...span, startChainId, endChainId, pitch, text, lyric, chord }]);
     return id;
   };
 
@@ -1376,7 +1418,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     requestDraw();
   };
 
-  /** Moves the paste cursor a mark of the selected ruler left or right, or to the lane below or above. */
+  /** Moves the paste cursor to its previous or next place (see cursorGrid), or to the lane below or above. */
   const movePasteCursor = (direction: Direction) => {
     const cursor = pasteCursorRef.current;
     if (!cursor) return;
@@ -1384,12 +1426,10 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       const laneId = neighbourLane(latestRef.current.lanes, cursor.laneId, direction === 'down' ? 1 : -1);
       if (laneId !== null) pasteCursorRef.current = { ...cursor, laneId };
     } else {
-      const chain = selectedChain();
       const copied = copiedRef.current;
-      if (!chain || !copied) return;
-      const grid = chainGrid(chain);
-      const { start } = cursorSpan(grid, cursor.x, copied.intervals);
-      const x = cursorSpan(grid, start + (direction === 'left' ? -grid.interval : grid.interval), copied.intervals).start;
+      if (!copied) return;
+      const x = neighbourMark(cursorGrid(copied, placementContext()), cursor.x, direction === 'left' ? -1 : 1);
+      if (x === undefined) return;
       pasteCursorRef.current = { ...cursor, x };
       scrollIntoView(x);
     }
@@ -1406,9 +1446,12 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     if (command.action === 'copy') {
       const { blocks, highlightedId } = layoutRef.current;
       const block = blocks.find((b) => b.id === highlightedId);
-      const pooled = block && chainsRef.current.find((entry) => entry.id === block.chainId);
-      if (!block || !pooled) return;
-      copiedRef.current = copyBlock(block, chainGrid(pooled.chain));
+      const copied = block && copyPattern([block], new Set([block.id]), [block.laneId], chainsRef.current, block);
+      if (!copied) return;
+      copiedRef.current = copied;
+      // A paste cursor already shown moves to a place for the new copy.
+      const cursor = pasteCursorRef.current;
+      if (cursor) pasteCursorRef.current = { ...cursor, x: firstCursorX(copied, placementContext(), cursor.x) };
       requestDraw();
       return;
     }
@@ -1416,11 +1459,12 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       // The cursor starts on the highlighted block, or on the top lane at the left of the view.
       if (pasteCursorRef.current) {
         pasteCursorRef.current = null;
-      } else if (copiedRef.current && selectedChain()) {
+      } else if (copiedRef.current) {
         const { blocks, highlightedId, laneRows } = layoutRef.current;
         const block = blocks.find((b) => b.id === highlightedId);
         const laneId = block?.laneId ?? laneRows[0]?.lane.id;
-        if (laneId !== undefined) pasteCursorRef.current = { laneId, x: block?.start ?? toWorld(viewRef.current, 0) };
+        const x = firstCursorX(copiedRef.current, placementContext(), block?.start ?? toWorld(viewRef.current, 0));
+        if (laneId !== undefined) pasteCursorRef.current = { laneId, x };
       }
       requestDraw();
       return;
@@ -1428,7 +1472,9 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     if (command.action === 'paste') {
       const place = pasteCursorSpan();
       if (!place?.free) return;
-      pasteUndoStackRef.current.push(addBlock(place.laneRow.lane.id, place.span, place.chain, copiedRef.current!));
+      const { placed } = place;
+      const content = { pitch: placed.pitch, text: placed.text, lyric: placed.lyric, chord: [...placed.chord] };
+      pasteUndoStackRef.current.push(addBlock(place.laneRow.lane.id, place.span, placed.startChain, placed.endChain, content));
       pasteRedoStackRef.current = [];
       return;
     }
@@ -1543,12 +1589,12 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       if (command.direction === 'up' || command.direction === 'down') {
         const laneId = neighbourLane(latestRef.current.lanes, line.laneId, command.direction === 'down' ? 1 : -1);
         if (laneId === null || laneId === line.laneId) return undefined;
-        next.anchor = { laneId, x: line.x };
+        next.anchor = { laneId, x: line.x, chain: line.chain };
       } else {
         const chain = selectedChain();
         const x = chain && neighbourMark(chainGrid(chain), line.x, command.direction === 'left' ? -1 : 1);
-        if (x === undefined) return undefined;
-        next.anchor = { laneId: line.laneId, x };
+        if (!chain || x === undefined) return undefined;
+        next.anchor = { laneId: line.laneId, x, chain };
         scrollIntoView(x);
       }
     } else if (command.action === 'digit') {
@@ -1565,12 +1611,12 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       const step: NextStep = { before: next.anchor, after: next.anchor, highlightedBefore: highlightedId };
       next.digits = '';
       if (command.action === 'space') {
-        next.anchor = { laneId, x: place.span.end };
+        next.anchor = { laneId, x: place.span.end, chain: place.chain };
       } else {
         const source = blockBefore(blocks, laneId, place.span.start);
         const drums = latestRef.current.lanes.find((lane) => lane.id === laneId)?.sound === 'drums';
         const content = source ?? { pitch: drums ? DEFAULT_DRUM_PITCH : DEFAULT_PITCH, text: DEFAULT_TEXT, lyric: DEFAULT_LYRIC, chord: [] };
-        const id = addBlock(laneId, place.span, place.chain, content);
+        const id = addBlock(laneId, place.span, place.startChain, place.chain, content);
         next.anchor = { blockId: id };
         next.editing = true;
         step.blockId = id;
@@ -1658,9 +1704,13 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         // The cursor stays where it is.
       } else if (cursor) patternPasteRef.current = null;
       else if (pattern) {
-        const start = startPasteCursor(pattern, laneIds.length, rightBorder);
+        const context = placementContext();
+        const start = startPasteCursor(pattern, laneIds.length, firstCursorX(pattern, context, rightBorder));
         patternPasteRef.current = start ?? null;
-        if (start) showPlace(start.x, start.x + pattern.width);
+        if (start) {
+          const box = pasteBox(pattern, context, start.x);
+          showPlace(box.start, box.end);
+        }
       }
       requestDraw();
       return true;
@@ -1670,7 +1720,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     const redoStack = patternPasteRedoStackRef.current;
     const moveTo = (next: PasteCursor) => {
       patternPasteRef.current = next;
-      showPlace(next.x, next.x + pattern.width);
+      const box = pasteBox(pattern, placementContext(), next.x);
+      showPlace(box.start, box.end);
       requestDraw();
     };
     switch (command.action) {
@@ -1679,9 +1730,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
           moveTo(shiftPasteCursor(cursor, pattern, laneIds.length, command.direction === 'down' ? 1 : -1));
           return true;
         }
-        const chain = selectedChain();
-        const grid = chain ? chainGrid(chain) : layoutRef.current.rows.find((row) => row.node.parentId === null);
-        const x = grid && neighbourMark(grid, cursor.x, command.direction === 'left' ? -1 : 1);
+        const x = neighbourMark(cursorGrid(pattern, placementContext()), cursor.x, command.direction === 'left' ? -1 : 1);
         if (x !== undefined) moveTo({ ...cursor, x });
         return true;
       }
@@ -1690,24 +1739,33 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         if (!place?.free) return true;
         // Overwriting first deletes the blocks in the way; trimming takes them out too and puts back the pieces left
         // of them, as new blocks with the same content and ruler, which go with the paste for undo.
-        const chainOf = (block: Block) => chainsRef.current.find((entry) => entry.id === block.chainId)!.chain;
-        const pieces = place.trimmed.flatMap(({ block, pieces }) => pieces.map((piece) => ({ block, piece, chain: chainOf(block) })));
+        // A piece keeps the block's own rulers at the block's edges and takes the pasted rectangles' where they cut it;
+        // the chains are looked up before the blocks in the way leave the pool.
+        const chainOf = (id: number) => chainsRef.current.find((entry) => entry.id === id)!.chain;
+        const pieces = place.trimmed.flatMap(({ block, pieces }) =>
+          pieces.map((piece) => ({
+            block,
+            span: { start: piece.start, end: piece.end },
+            startChain: piece.startChain ?? chainOf(block.startChainId),
+            endChain: piece.endChain ?? chainOf(block.endChainId),
+          })),
+        );
         const inWay = [...place.overwritten, ...place.trimmed.map(({ block }) => block)];
         const overwritten = inWay.length > 0 ? removeBlocks(inWay.map((b) => b.id)) : undefined;
-        const pieceIds = pieces.map(({ block, piece, chain }) =>
-          addBlock(block.laneId, piece, structuredClone(chain), { pitch: block.pitch, text: block.text, lyric: block.lyric, chord: [...block.chord] }),
+        const pieceIds = pieces.map(({ block, span, startChain, endChain }) =>
+          addBlock(block.laneId, span, startChain, endChain, { pitch: block.pitch, text: block.text, lyric: block.lyric, chord: [...block.chord] }),
         );
         // Each block gets its own copy of the pattern's chord and chain, so that the pattern stays as it is. While
         // integrating, only the rectangles whose places are empty are put.
         const blockIds = place.put.map((r) =>
-          addBlock(r.laneId, { start: r.start, end: r.end }, structuredClone(r.chain), {
+          addBlock(r.laneId, { start: r.start, end: r.end }, r.startChain, r.endChain, {
             pitch: r.pitch,
             text: r.text,
             lyric: r.lyric,
             chord: [...r.chord],
           }),
         );
-        const after = { ...cursor, x: cursor.x + pattern.width };
+        const after = { ...cursor, x: cursorAfter(pattern, placementContext(), cursor.x) };
         undoStack.push({
           before: cursor,
           after,
@@ -1814,7 +1872,12 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       copiedPatternRef.current = pattern;
       // A paste cursor already shown takes the size of the new pattern, on lanes that are there.
       const paste = patternPasteRef.current;
-      if (paste) patternPasteRef.current = laneIds.length >= pattern.lanes ? shiftPasteCursor(paste, pattern, laneIds.length, 0) : null;
+      if (paste) {
+        patternPasteRef.current =
+          laneIds.length >= pattern.lanes
+            ? { ...shiftPasteCursor(paste, pattern, laneIds.length, 0), x: firstCursorX(pattern, placementContext(), paste.x) }
+            : null;
+      }
       if (command.action === 'cut') {
         // The chosen rectangles go, and with them the choice.
         const cut = removeBlocks(candidates.filter((b) => state.selection.has(b.id)).map((b) => b.id));
@@ -1831,7 +1894,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     requestDraw();
   };
 
-  /** Moves an edge of the highlighted block along the marks of the selected sub-ruler. */
+  /** Moves an edge of the highlighted block along the marks of the selected sub-ruler, onto which it then belongs. */
   const extensionCommand = (command: Command) => {
     const { blocks, highlightedId } = layoutRef.current;
     if (command.action === 'undo') {
@@ -1844,17 +1907,25 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       let previous;
       while ((previous = stack.pop()) && !fits(previous));
       if (!previous) return;
-      const { id, start, end } = previous;
-      setBlocks((current) => current.map((b) => (b.id === id ? { ...b, start, end } : b)));
+      // The edges get their rulers back, which may have left the pool since.
+      const { id, start, end, startChain, endChain } = previous;
+      const missing = [startChain, endChain].filter((c, i, all) => all.indexOf(c) === i && !chainsRef.current.some((e) => e.id === c.id));
+      if (missing.length > 0) updateChains([...chainsRef.current, ...missing]);
+      setBlocks((current) => current.map((b) => (b.id === id ? { ...b, start, end, startChainId: startChain.id, endChainId: endChain.id } : b)));
       return;
     }
     const row = selectedRulerRow();
     if (command.action !== 'resize' || !row || highlightedId === null) return;
     const block = blocks.find((b) => b.id === highlightedId);
     const span = resizeBlock(blocks, highlightedId, row, command.side, command.offset);
-    if (!block || !span) return;
-    extensionUndoStackRef.current.push({ id: block.id, start: block.start, end: block.end });
-    setBlocks((current) => current.map((b) => (b.id === highlightedId ? { ...b, ...span } : b)));
+    const chain = selectedChain();
+    if (!block || !span || !chain) return;
+    const pooled = (id: number) => chainsRef.current.find((entry) => entry.id === id)!;
+    extensionUndoStackRef.current.push({ id: block.id, start: block.start, end: block.end, startChain: pooled(block.startChainId), endChain: pooled(block.endChainId) });
+    // The moved edge now lies on a line of the selected ruler.
+    const chainId = poolChain(chain);
+    const edge = command.side === 'left' ? { startChainId: chainId } : { endChainId: chainId };
+    setBlocks((current) => current.map((b) => (b.id === highlightedId ? { ...b, ...span, ...edge } : b)));
   };
 
   const rulerCommand = (command: Command) => {
@@ -1901,11 +1972,11 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       if (!block) return undefined;
       const remaining = blocks.filter((b) => b.id !== id);
       const pool = pruneChains(chainsRef.current, remaining);
-      const chain = chainsRef.current.find((entry) => entry.id === block.chainId && !pool.includes(entry));
+      const chains = chainsRef.current.filter((entry) => !pool.includes(entry));
       setBlocks(remaining);
       updateChains(pool);
       setHighlightedId((highlighted) => (highlighted === id ? null : highlighted));
-      return { block, chain };
+      return { block, chains };
     },
     [updateChains],
   );
@@ -1970,14 +2041,15 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
    * deleted block and a pasted one leaves the pool with whichever goes last.
    */
   const chainsOf = (blocks: Block[], ...sets: PooledChain[][]) => {
-    const ids = new Set(blocks.map((b) => b.chainId));
+    const ids = new Set(blocks.flatMap((b) => [b.startChainId, b.endChainId]));
     return sets.flat().filter((chain, i, all) => ids.has(chain.id) && all.findIndex((c) => c.id === chain.id) === i);
   };
 
-  /** Puts a block taken out back, with its chain if that left the pool with it. */
-  const restoreBlock = ({ block, chain }: BlockDeletion) => {
+  /** Puts a block taken out back, with the chains that left the pool with it. */
+  const restoreBlock = ({ block, chains }: BlockDeletion) => {
     setBlocks((current) => [...current, block]);
-    if (chain && !chainsRef.current.some((entry) => entry.id === chain.id)) updateChains([...chainsRef.current, chain]);
+    const missing = chains.filter((chain) => !chainsRef.current.some((entry) => entry.id === chain.id));
+    if (missing.length > 0) updateChains([...chainsRef.current, ...missing]);
   };
 
   const deleteHighlightedBlock = useCallback(() => {
@@ -1985,17 +2057,24 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     if (highlightedId !== null && deleteBlock(highlightedId)) deletionRedoStackRef.current = [];
   }, [deleteBlock]);
 
-  /** Brings back the ruler the highlighted block was drawn with, reusing whatever part of its chain still exists. */
+  /**
+   * Brings back the rulers the highlighted block's edges lie on, reusing whatever part of their chains still exists,
+   * and selects its start edge's ruler.
+   */
   const recreateHighlightedRuler = useCallback(() => {
     const { rows, blocks, highlightedId } = layoutRef.current;
     const block = blocks.find((b) => b.id === highlightedId);
-    const pooled = block && chainsRef.current.find((entry) => entry.id === block.chainId);
-    if (!pooled) return;
-    const merged = mergeChain(
+    const chainOfId = (id: number) => chainsRef.current.find((entry) => entry.id === id)?.chain;
+    const startChain = block && chainOfId(block.startChainId);
+    const endChain = block && chainOfId(block.endChainId);
+    if (!startChain || !endChain) return;
+    const newId = () => nextIdRef.current++;
+    const withEnd = mergeChain(
       rows.map((row) => row.node),
-      pooled.chain,
-      () => nextIdRef.current++,
+      endChain,
+      newId,
     );
+    const merged = mergeChain(withEnd.rulers, startChain, newId);
     setRulers(selectRuler(merged.rulers, merged.id));
   }, []);
 
@@ -2131,6 +2210,19 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     };
   }, [requestDraw]);
 
+  // A paste cursor shown when the placement changes moves to a place of the new placement.
+  useEffect(() => {
+    const context = placementContext();
+    const paste = patternPasteRef.current;
+    const pattern = copiedPatternRef.current;
+    if (paste && pattern) patternPasteRef.current = { ...paste, x: firstCursorX(pattern, context, paste.x) };
+    const single = pasteCursorRef.current;
+    const copied = copiedRef.current;
+    if (single && copied) pasteCursorRef.current = { ...single, x: firstCursorX(copied, context, single.x) };
+    requestDraw();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placement]);
+
   useBranchDrag(containerRef, {
     rowAt: useCallback((y: number) => rowAt(layoutRef.current.rows, y), []),
     scale: useCallback(() => viewRef.current.scale, []),
@@ -2153,7 +2245,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     blocks: () => layoutRef.current.blocks,
     onCreate: (laneId, span) => {
       const drums = latestRef.current.lanes.find((lane) => lane.id === laneId)?.sound === 'drums';
-      return addBlock(laneId, span, selectedChain()!, {
+      const chain = selectedChain()!;
+      return addBlock(laneId, span, chain, chain, {
         pitch: drums ? DEFAULT_DRUM_PITCH : DEFAULT_PITCH,
         text: DEFAULT_TEXT,
         lyric: DEFAULT_LYRIC,

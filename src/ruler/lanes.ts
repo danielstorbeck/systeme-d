@@ -26,15 +26,19 @@ export interface Lane {
 /** A lane as the project keeps it, shared by all worksheets: without the segment lines, which are a worksheet's. */
 export type StoredLane = Omit<Lane, 'segments'>;
 
-/** A rectangle inside a lane, spanning whole intervals of the ruler that was selected when it was drawn. */
+/**
+ * A rectangle inside a lane. Each of its edges lies on a line of its own ruler (see edges.ts): both on the ruler that
+ * was selected when it was drawn, and an edge moved later on the ruler selected then.
+ */
 export interface Block {
   id: number;
   laneId: number;
   /** World x of the left and right edge. */
   start: number;
   end: number;
-  /** The ruler chain in the pool that the block was drawn with; it outlives the ruler itself. */
-  chainId: number;
+  /** The ruler chains in the pool whose lines the left and the right edge lie on; they outlive the rulers themselves. */
+  startChainId: number;
+  endChainId: number;
   /** MIDI note number. */
   pitch: number;
   /** What it sings in a voice lane, in X-SAMPA; other lanes keep it for when they become voice lanes. */
@@ -204,8 +208,7 @@ export function neighbourBlock(
 /**
  * The edges of block `id` after moving one of them this many marks of the grid to the right (positive) or left.
  * From a position between two marks, the first step goes to the neighbouring mark. Undefined if the edge can't
- * move there: past the lane's left end, onto another block of the lane, or leaving the block narrower than one
- * interval of the grid.
+ * move there: past the lane's left end, onto another block of the lane, or onto or past the other edge.
  */
 export function resizeBlock(
   blocks: Block[],
@@ -224,35 +227,12 @@ export function resizeBlock(
   const others = blocks.filter((b) => b.laneId === block.laneId && b.id !== id);
   if (side === 'left') {
     const leftLimit = Math.max(FIRST_MARK, ...others.filter((b) => b.end <= block.start + tolerance).map((b) => b.end));
-    if (x < leftLimit - tolerance || block.end - x < interval - tolerance) return undefined;
+    if (x < leftLimit - tolerance || block.end - x < tolerance) return undefined;
     return { start: x, end: block.end };
   }
   const rightLimit = Math.min(Infinity, ...others.filter((b) => b.start >= block.end - tolerance).map((b) => b.start));
-  if (x > rightLimit + tolerance || x - block.start < interval - tolerance) return undefined;
+  if (x > rightLimit + tolerance || x - block.start < tolerance) return undefined;
   return { start: block.start, end: x };
-}
-
-/** What copying a block keeps: everything but its place, with its length in intervals of the ruler it was drawn with. */
-export interface CopiedBlock extends BlockContent {
-  intervals: number;
-}
-
-/** Copies a block drawn with the ruler whose marks are `grid`. */
-export function copyBlock(block: Block, grid: Grid): CopiedBlock {
-  const intervals = (block.end - block.start) / grid.interval;
-  const whole = Math.round(intervals);
-  return { pitch: block.pitch, text: block.text, lyric: block.lyric, chord: block.chord, intervals: Math.abs(intervals - whole) < 1e-6 ? whole : intervals };
-}
-
-/**
- * The place the paste cursor covers: from the mark of the grid nearest x, but not left of the lane's start, as
- * many intervals of the grid long as the copied block.
- */
-export function cursorSpan(grid: Grid, x: number, intervals: number): { start: number; end: number } {
-  const { origin, interval } = grid;
-  const first = Math.ceil((FIRST_MARK - origin) / interval - 1e-6);
-  const start = origin + Math.max(first, Math.round((x - origin) / interval)) * interval;
-  return { start, end: start + intervals * interval };
 }
 
 /**

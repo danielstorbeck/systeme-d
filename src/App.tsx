@@ -23,6 +23,7 @@ import {
   type ProjectDocument,
   type WorkspaceState,
 } from './project';
+import type { Placement } from './ruler/pattern';
 import { RulerWorkspace, type RulerWorkspaceHandle, type WorksheetEntry } from './ruler/RulerWorkspace';
 import { withSegments } from './ruler/worksheets';
 import { Toolbar } from './Toolbar';
@@ -72,6 +73,7 @@ export function App() {
   const [loop, setLoop] = useState(false);
   const [segmentation, setSegmentation] = useState(false);
   const [bpmLane, setBpmLane] = useState(false);
+  const [placement, setPlacement] = useState<Placement>('exact');
   const [mode, setMode] = useState<Mode>(DEFAULT_MODE);
   const [laneKey, setLaneKey] = useState<Key | undefined>();
   const [laneSound, setLaneSound] = useState<Sound | undefined>();
@@ -228,6 +230,7 @@ export function App() {
         mode={mode}
         segmentation={segmentation}
         bpmLane={bpmLane}
+        placement={placement}
         onPlayingChange={setPlaying}
         onWorksheetsChange={(list, id) => {
           setWorksheets(list);
@@ -254,6 +257,8 @@ export function App() {
         onStop={() => workspaceRef.current?.stop()}
         loop={loop}
         onLoopChange={setLoop}
+        placement={placement}
+        onPlacementChange={setPlacement}
         bpm={bpm}
         onBpmChange={setBpm}
         onNewLane={() => workspaceRef.current?.addLane()}

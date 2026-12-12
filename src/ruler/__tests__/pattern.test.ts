@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import type { PooledChain } from '../chains';
+import type { PooledChain, RulerChain } from '../chains';
+import { commonPeriod, onLines } from '../edges';
+import { INITIAL_RULERS } from '../rulers';
 import type { Block } from '../lanes';
 import {
   copyPattern,
+  cursorAfter,
+  cursorGrid,
+  pasteBox,
+  placeRectangles,
+  type Pattern,
+  type PlacedRectangle,
+  type Placement,
+  type PlacementContext,
   inRange,
   integratedRectangles,
   moveCursor,
@@ -24,7 +34,7 @@ const block = (id: number, laneId: number, start: number, end: number): Block =>
   laneId,
   start,
   end,
-  chainId: 1,
+  startChainId: 1, endChainId: 1,
   pitch: 60 + id,
   text: 'a',
   lyric: 'a',
@@ -115,7 +125,8 @@ describe('copyPattern', () => {
     source[0].chord.push(4);
     (pooled[0].chain as unknown as { m: number }[])[0].m = 3;
     expect(pattern.rectangles[0].chord).toEqual([]);
-    expect((pattern.rectangles[0].chain as unknown as { m: number }[])[0].m).toBe(2);
+    expect((pattern.rectangles[0].startChain as unknown as { m: number }[])[0].m).toBe(2);
+    expect((pattern.rectangles[0].endChain as unknown as { m: number }[])[0].m).toBe(2);
   });
 
   it('is undefined with nothing chosen', () => {
@@ -128,9 +139,10 @@ describe('paste cursor', () => {
     width: 2,
     lanes: 2,
     topLane: 1,
+    origin: 0,
     rectangles: [
-      { lane: 0, start: 0, end: 1, pitch: 60, text: 'a', lyric: 'a', chord: [], chain: [] },
-      { lane: 1, start: 1, end: 2, pitch: 62, text: 'a', lyric: 'a', chord: [], chain: [] },
+      { lane: 0, start: 0, end: 1, pitch: 60, text: 'a', lyric: 'a', chord: [], startChain: [], endChain: [] },
+      { lane: 1, start: 1, end: 2, pitch: 62, text: 'a', lyric: 'a', chord: [], startChain: [], endChain: [] },
     ],
   };
   const laneIds = [10, 20, 30, 40];
@@ -182,10 +194,72 @@ describe('paste cursor', () => {
   it('when trimming, cuts the places of the pattern’s rectangles out of the rectangles in the way', () => {
     // Lane 20 gets [5, 6] and lane 30 [6, 7].
     const existing = [block(1, 20, 4, 8), block(2, 30, 6.5, 8), block(3, 30, 6.2, 6.8), block(4, 30, 4, 6)];
-    expect(trimmedBlocks(existing, pattern, laneIds, { top: 1, x: 5 }).map(({ block, pieces }) => ({ id: block.id, pieces }))).toEqual([
+    expect(trimmedBlocks(existing, pattern, laneIds, { top: 1, x: 5 }).map(({ block, pieces }) => ({ id: block.id, pieces: pieces.map(({ start, end }) => ({ start, end })) }))).toEqual([
       { id: 1, pieces: [{ start: 4, end: 5 }, { start: 6, end: 8 }] },
       { id: 2, pieces: [{ start: 7, end: 8 }] },
       { id: 3, pieces: [] },
+    ]);
+  });
+});
+
+describe('placements', () => {
+  const T: RulerChain = [{ ratio: { m: 3, n: 1 }, offset: 0 }]; // triplets
+  const E: RulerChain = [{ ratio: { m: 2, n: 1 }, offset: 0 }]; // eighths
+  const rect = (start: number, end: number, startChain: RulerChain, endChain = startChain) => ({ lane: 0, start, end, pitch: 60, text: 'a', lyric: 'a', chord: [], startChain, endChain });
+  // Three triplets, copied from mark 1.
+  const triplets: Pattern = { width: 1, lanes: 1, topLane: 0, origin: 1, rectangles: [rect(0, 1 / 3, T), rect(1 / 3, 2 / 3, T), rect(2 / 3, 1, T)] };
+  const context = (placement: Placement, selected: RulerChain): PlacementContext => ({ placement, rulers: INITIAL_RULERS, selected });
+  const place = (pattern: Pattern, x: number, ctx: PlacementContext) => placeRectangles(pattern, [10], { top: 0, x }, ctx);
+  const allOnLines = (placed: PlacedRectangle[]) => placed.every((r) => onLines(r.startChain, r.start) && onLines(r.endChain, r.end));
+  const spans = (placed: PlacedRectangle[]) => placed.map(({ start, end, dropped }) => ({ start: +start.toFixed(6), end: +end.toFixed(6), dropped }));
+
+  it('exact: the cursor steps by the period the edges’ rulers share, from the original place, and edges keep their rulers', () => {
+    expect(cursorGrid(triplets, context('exact', E))).toEqual({ origin: 1, interval: commonPeriod([T]) });
+    const mixed: Pattern = { ...triplets, rectangles: [rect(0, 0.5, T, E)] };
+    expect(cursorGrid(mixed, context('exact', [])).interval).toBe(1);
+    const placed = place(triplets, 2, context('exact', E));
+    expect(allOnLines(placed)).toBe(true);
+    expect(placed.every((r) => r.startChain === T && r.endChain === T)).toBe(true);
+  });
+
+  it('free: the cursor is on the selected ruler, lengths stay, and edges off their lines change ruler', () => {
+    expect(cursorGrid(triplets, context('free', E))).toEqual({ origin: 1, interval: 0.5 });
+    const placed = place(triplets, 1.5, context('free', E));
+    expect(spans(placed)).toEqual(spans(place(triplets, 1.5, context('exact', E))));
+    expect(allOnLines(placed)).toBe(true);
+    expect(placed[0].endChain).toEqual([{ ratio: { m: 6, n: 1 }, offset: 0 }]);
+  });
+
+  it('quantized: edges go to the nearest line of the selected ruler, and collapsed rectangles are dropped', () => {
+    const placed = place(triplets, 2, context('quantized', E));
+    expect(spans(placed)).toEqual([
+      { start: 2, end: 2.5, dropped: false },
+      { start: 2 + 1 / 3, end: 2 + 2 / 3, dropped: true },
+      { start: 2.5, end: 3, dropped: false },
+    ].map(({ start, end, dropped }) => ({ start: +start.toFixed(6), end: +end.toFixed(6), dropped })));
+    expect(allOnLines(placed.filter((r) => !r.dropped))).toBe(true);
+    expect(pastedRectangles(triplets, [10], { top: 0, x: 2 }, context('quantized', E))).toHaveLength(2);
+  });
+
+  it('scaled: triplets become eighths, and the pattern scales with them', () => {
+    const ctx = context('scaled', E);
+    const placed = place(triplets, 2, ctx);
+    expect(spans(placed)).toEqual([
+      { start: 2, end: 2.5, dropped: false },
+      { start: 2.5, end: 3, dropped: false },
+      { start: 3, end: 3.5, dropped: false },
+    ]);
+    expect(placed.every((r) => r.startChain === E && r.endChain === E)).toBe(true);
+    expect(pasteBox(triplets, ctx, 2)).toEqual({ start: 2, end: 3.5 });
+    expect(cursorAfter(triplets, ctx, 2)).toBe(3.5);
+  });
+
+  it('trimming gives the cut edges the rulers of the rectangles that cut them', () => {
+    const one: Pattern = { width: 1 / 3, lanes: 1, topLane: 0, origin: 1, rectangles: [rect(0, 1 / 3, T)] };
+    const [{ pieces }] = trimmedBlocks([block(1, 10, 1, 5)], one, [10], { top: 0, x: 2 });
+    expect(pieces.map(({ startChain, endChain }) => ({ startChain, endChain }))).toEqual([
+      { startChain: null, endChain: T },
+      { startChain: T, endChain: null },
     ]);
   });
 });

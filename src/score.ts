@@ -1,5 +1,6 @@
 import { chordPitches } from './chord';
 import { drumFor, type Drum } from './drums';
+import { add, cmp, frac, gcd, mul, sub, toFraction, ZERO, type Fraction } from './fraction';
 import type { Key } from './keys';
 import { spellPitch } from './pitch';
 import type { Block, Lane } from './ruler/lanes';
@@ -13,54 +14,20 @@ import { EMPTY_TEMPO, tempoChanges, type TempoLane } from './tempo';
  * drums, a staff in the lane's key otherwise, with the blocks' lyrics (not their X-SAMPA) under it in voice lanes.
  * The lanes' segment lines are the bar lines; without any, every main-ruler interval is a bar of 4/4. A tempo change
  * holds for all lanes, so each line of the BPM lane is a bar line in every staff too, and the tempo marks stand there.
- * Notes whose edges don't fall on binary fractions of a bar (rulers whose ratio against the main ruler isn't m:n with m a power of two) are
- * written in tuplets, nested where that is simpler.
+ * Notes whose edges don't fall on binary fractions of a bar (rulers whose ratio against the main ruler isn't m:n
+ * with m a power of two) are written in tuplets, nested where that is simpler.
  */
 
-// ---- Exact fractions; the denominators that occur are small. ----
+// ---- Exact fractions (see fraction.ts) ----
 
-export interface Fraction {
-  n: number;
-  d: number;
-}
+export { toFraction, type Fraction };
 
-const gcd = (a: number, b: number): number => {
-  a = Math.abs(a);
-  b = Math.abs(b);
-  while (b) [a, b] = [b, a % b];
-  return a;
-};
-const frac = (n: number, d = 1): Fraction => {
-  if (d < 0) [n, d] = [-n, -d];
-  const g = gcd(n, d) || 1;
-  return { n: n / g, d: d / g };
-};
-const add = (a: Fraction, b: Fraction) => frac(a.n * b.d + b.n * a.d, a.d * b.d);
-const sub = (a: Fraction, b: Fraction) => frac(a.n * b.d - b.n * a.d, a.d * b.d);
-const mul = (a: Fraction, b: Fraction) => frac(a.n * b.n, a.d * b.d);
-const cmp = (a: Fraction, b: Fraction) => a.n * b.d - b.n * a.d;
 const isBinary = (f: Fraction) => isPowerOfTwo(f.d);
-const ZERO = frac(0);
 const oddPart = (n: number) => {
   while (n % 2 === 0) n /= 2;
   return n;
 };
 const pow2 = (e: number) => (e >= 0 ? frac(2 ** e) : frac(1, 2 ** -e));
-
-/** The fraction nearest x with a denominator of at most maxDenominator, found by continued fractions. */
-export function toFraction(x: number, maxDenominator = 1_000_000): Fraction {
-  let [h0, h1, k0, k1] = [0, 1, 1, 0];
-  let v = x;
-  for (let i = 0; i < 64; i++) {
-    const a = Math.floor(v);
-    const [h2, k2] = [a * h1 + h0, a * k1 + k0];
-    if (k2 > maxDenominator) break;
-    [h0, h1, k0, k1] = [h1, h2, k1, k2];
-    if (Math.abs(x - h1 / k1) < 1e-9 || v - a < 1e-12) break;
-    v = 1 / (v - a);
-  }
-  return frac(h1, k1);
-}
 
 // ---- Bars ----
 

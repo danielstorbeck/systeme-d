@@ -18,7 +18,7 @@ const block = (id: number, laneId: number, start: number, end: number, pitch: nu
   laneId,
   start,
   end,
-  chainId: 1,
+  startChainId: 1, endChainId: 1,
   pitch,
   text: 'la',
   lyric: 'la',

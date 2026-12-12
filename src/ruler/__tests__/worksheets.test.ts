@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Block } from '../lanes';
 import { copyName, copyWorksheet, emptyWorksheet, newWorksheetName, segmentsOf, storedLanes, withSegments } from '../worksheets';
 
-const block = (id: number): Block => ({ id, laneId: 2, start: 1, end: 2, chainId: 1, pitch: 60, text: 'la', lyric: 'la', chord: [] });
+const block = (id: number): Block => ({ id, laneId: 2, start: 1, end: 2, startChainId: 1, endChainId: 1, pitch: 60, text: 'la', lyric: 'la', chord: [] });
 const view = { offsetX: 0, scale: 50 };
 
 describe('worksheets', () => {

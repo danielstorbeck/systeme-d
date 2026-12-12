@@ -4,6 +4,7 @@ import { DEFAULT_MODE, isMode, isOverlayMode, MODE_COMMANDS, type Command, MODE_
 import { isKey, MAJOR_KEYS, MINOR_KEYS, type Key } from './keys';
 import { MAX_PITCH, MIN_PITCH, parsePitch, pitchName } from './pitch';
 import { MAX_BPM, MIN_BPM, parseBpm } from './playback';
+import { isPlacement, nextPlacement, PLACEMENT_LABELS, PLACEMENTS, type Placement } from './ruler/pattern';
 import { cleanProjectName } from './project';
 import { isVoiceText } from './xsampa';
 import { formatChord, parseChord, type Chord } from './chord';
@@ -28,6 +29,9 @@ interface ToolbarProps {
   /** Whether playback starts again at its start when it reaches its end. */
   loop: boolean;
   onLoopChange: (loop: boolean) => void;
+  /** How pastes place what was copied against the rulers. */
+  placement: Placement;
+  onPlacementChange: (placement: Placement) => void;
   bpm: number;
   onBpmChange: (bpm: number) => void;
   onNewLane: () => void;
@@ -110,6 +114,8 @@ export function Toolbar({
   onStop,
   loop,
   onLoopChange,
+  placement,
+  onPlacementChange,
   bpm,
   onBpmChange,
   onNewLane,
@@ -191,6 +197,8 @@ export function Toolbar({
   }, [blockId]);
   const loopRef = useRef({ loop, onLoopChange });
   loopRef.current = { loop, onLoopChange };
+  const placementRef = useRef({ placement, onPlacementChange });
+  placementRef.current = { placement, onPlacementChange };
   const fileInputRef = useRef<HTMLInputElement>(null);
   const drums = pitchSound === 'drums';
   const textEditable = blockText !== undefined && pitchSound === 'voice';
@@ -368,6 +376,7 @@ export function Toolbar({
         if (command.action === 'scroll') helpRef.current?.scrollBy({ top: command.offset * HELP_SCROLL_STEP_PX });
         else if (command.action === 'leave') changeMode(modeBeforeHelpRef.current, false);
         else if (command.action === 'loop') loopRef.current.onLoopChange(!loopRef.current.loop);
+        else if (command.action === 'placement') placementRef.current.onPlacementChange(nextPlacement(placementRef.current.placement));
         else if (command.action === 'mark') focusMark();
         else if (command.action === 'pitch') startPitch();
         else if (command.action === 'text') startText();
@@ -508,7 +517,7 @@ export function Toolbar({
           />
         </label>
         <span className="toolbar-row-label">Rectangles:</span>
-        <label className="toolbar-field toolbar-cell span-5">
+        <label className="toolbar-field toolbar-cell span-4">
           Pitch:
           {pitchEntry !== null ? (
             <input
@@ -591,7 +600,7 @@ export function Toolbar({
           </select>
           )}
         </label>
-        <label className="toolbar-field toolbar-cell span-5">
+        <label className="toolbar-field toolbar-cell span-4">
           Chord:
           <input
             ref={chordInputRef}
@@ -622,7 +631,7 @@ export function Toolbar({
             }}
           />
         </label>
-        <label className="toolbar-field toolbar-cell span-5">
+        <label className="toolbar-field toolbar-cell span-4">
           X-SAMPA:
           <input
             ref={textInputRef}
@@ -651,7 +660,7 @@ export function Toolbar({
             }}
           />
         </label>
-        <label className="toolbar-field toolbar-cell span-5">
+        <label className="toolbar-field toolbar-cell span-4">
           Lyric:
           <input
             ref={lyricInputRef}
@@ -677,6 +686,23 @@ export function Toolbar({
               setLyricDraft(blockLyric ?? '');
             }}
           />
+        </label>
+        <label className="toolbar-field toolbar-cell span-4">
+          Placement:
+          <select
+            className="toolbar-select"
+            value={placement}
+            data-help="How pasting places what was copied: Exact keeps every edge on its ruler, Free goes to any line of the selected ruler, Quantized moves the edges to the nearest lines of the selected ruler, Scaled stretches the copy onto the selected ruler (r in pattern mode switches)"
+            onChange={(e) => {
+              if (isPlacement(e.target.value)) onPlacementChange(e.target.value);
+            }}
+          >
+            {PLACEMENTS.map((p) => (
+              <option key={p} value={p}>
+                {PLACEMENT_LABELS[p]}
+              </option>
+            ))}
+          </select>
         </label>
         <span className="toolbar-row-label">Lanes:</span>
         <button type="button" className="toolbar-button toolbar-cell span-4" data-help="Add a lane below the others, in every worksheet" onClick={onNewLane}>

@@ -31,7 +31,7 @@ The BPM lane sits between the rulers and the other lanes; the "BPM lane" button 
 
 ## Rectangles
 
-A rectangle is one sound in a lane. Its left and right edges sit on marks of the ruler that was selected when it was drawn, so its start and length are always exact. A rectangle has:
+A rectangle is one sound in a lane. Each of its two edges sits on a mark of a ruler of its own, so its start and length are always exact. A newly drawn rectangle has both edges on the selected ruler. When you resize it with another ruler, the moved edge goes onto that ruler, so a rectangle can start on a triplet and end on an eighth. A rectangle has:
 
 - a pitch, or a drum in a drum lane;
 - a chord: further notes above the pitch, played together with it;
@@ -39,6 +39,13 @@ A rectangle is one sound in a lane. Its left and right edges sit on marks of the
 - a lyric: the words in their normal spelling, which go into the MIDI and LilyPond exports.
 
 One rectangle at a time can be highlighted. The fields in the Rectangles row of the tool bar show and change the highlighted rectangle.
+
+When you paste a copied rectangle or pattern, the placement in the Rectangles row decides where its edges go. Press r in pattern mode to switch placements.
+
+- **Exact**, the default: every edge stays on its own ruler. The paste cursor only stops where that is possible, so the pasted copy sounds exactly like the original.
+- **Free**: the cursor moves along the selected ruler and lengths stay the same. An edge that lands off its ruler's marks moves to the coarsest ruler that has a mark there.
+- **Quantized**: every edge moves to the nearest mark of the selected ruler. A rectangle whose edges meet on one mark is left out; the cursor shows it greyed out.
+- **Scaled**: the pattern is stretched or squeezed so that its leftmost rectangle's ruler becomes the selected one. For example, three triplets pasted with an eighth ruler selected become three eighths.
 
 ## Borders and the playhead
 

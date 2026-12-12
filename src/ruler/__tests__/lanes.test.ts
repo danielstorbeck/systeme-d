@@ -4,8 +4,6 @@ import {
   blockAt,
   blockSpan,
   centreMostBlock,
-  copyBlock,
-  cursorSpan,
   isFree,
   resizeBlock,
   freeIntervals,
@@ -71,7 +69,7 @@ describe('lanes', () => {
   describe('blocks', () => {
     // A 3:2 sub-ruler shifted by one step: marks at 1/3 + k * 2/3, i.e. …, 1, 5/3, 7/3, 3, …
     const grid = { origin: 1 / 3, interval: 2 / 3 };
-    const block = (id: number, start: number, end: number): Block => ({ id, laneId: 7, start, end, chainId: 1, pitch: 60, text: 'la', lyric: 'la', chord: [] });
+    const block = (id: number, start: number, end: number): Block => ({ id, laneId: 7, start, end, startChainId: 1, endChainId: 1, pitch: 60, text: 'la', lyric: 'la', chord: [] });
 
     it('starts as the interval under the pointer', () => {
       const k = intervalIndex(grid, 2);
@@ -129,7 +127,7 @@ describe('lanes', () => {
   describe('moving the highlight', () => {
     // Lanes 7, 8, 9 (empty), 10 from top to bottom.
     const laneIds = [7, 8, 9, 10];
-    const b = (id: number, laneId: number, start: number, end: number): Block => ({ id, laneId, start, end, chainId: 1, pitch: 60, text: 'la', lyric: 'la', chord: [] });
+    const b = (id: number, laneId: number, start: number, end: number): Block => ({ id, laneId, start, end, startChainId: 1, endChainId: 1, pitch: 60, text: 'la', lyric: 'la', chord: [] });
     const blocks = [b(1, 7, 1, 2), b(2, 7, 2, 4), b(3, 7, 6, 7), b(4, 8, 3, 4), b(5, 8, 8, 9), b(6, 10, 1, 2)];
     const move = (from: number, direction: 'left' | 'right' | 'up' | 'down') =>
       neighbourBlock(blocks, laneIds, from, direction)?.id;
@@ -188,7 +186,7 @@ describe('lane order', () => {
 });
 
 describe('centreMostBlock', () => {
-  const b = (id: number, laneId: number, start: number, end: number): Block => ({ id, laneId, start, end, chainId: 1, pitch: 60, text: 'la', lyric: 'la', chord: [] });
+  const b = (id: number, laneId: number, start: number, end: number): Block => ({ id, laneId, start, end, startChainId: 1, endChainId: 1, pitch: 60, text: 'la', lyric: 'la', chord: [] });
   // 10 px per world unit, a 200 × 100 px view; lane 1 at y 40–60 (the middle), lane 2 at y 80–100, lane 3 below the view.
   const lanes = [
     { laneId: 1, top: 40, height: 20 },
@@ -213,7 +211,7 @@ describe('centreMostBlock', () => {
 });
 
 describe('resizeBlock', () => {
-  const b = (id: number, laneId: number, start: number, end: number): Block => ({ id, laneId, start, end, chainId: 1, pitch: 60, text: 'la', lyric: 'la', chord: [] });
+  const b = (id: number, laneId: number, start: number, end: number): Block => ({ id, laneId, start, end, startChainId: 1, endChainId: 1, pitch: 60, text: 'la', lyric: 'la', chord: [] });
   // Marks at 1, 1.5, 2, 2.5, …
   const grid = { origin: 1, interval: 0.5 };
   const blocks = [b(1, 7, 2, 3), b(2, 7, 4, 5), b(3, 8, 1, 6)];
@@ -226,9 +224,12 @@ describe('resizeBlock', () => {
     expect(resize(1, 'right', 1)).toEqual({ start: 2, end: 3.5 });
   });
 
-  it('keeps the block at least one interval wide', () => {
+  it('keeps the block longer than nothing', () => {
     expect(resizeBlock([b(1, 7, 2, 2.5)], 1, grid, 'left', 1)).toBeUndefined();
     expect(resizeBlock([b(1, 7, 2, 2.5)], 1, grid, 'right', -1)).toBeUndefined();
+    // A block shorter than one interval of the ruler can still be shortened, to a mark inside it.
+    expect(resizeBlock([b(1, 7, 2, 2.7)], 1, grid, 'left', 1)).toEqual({ start: 2.5, end: 2.7 });
+    expect(resizeBlock([b(1, 7, 2.2, 3)], 1, grid, 'right', -1)).toEqual({ start: 2.2, end: 2.5 });
   });
 
   it('only extends into free space on the lane, after the lane start', () => {
@@ -243,22 +244,8 @@ describe('resizeBlock', () => {
   });
 });
 
-describe('copying and pasting', () => {
-  const b = (id: number, laneId: number, start: number, end: number): Block => ({ id, laneId, start, end, chainId: 1, pitch: 64, text: 'mi', lyric: 'mi', chord: [3, 7] });
-
-  it('copies the pitch, the text, the chord and the length in intervals of the original ruler', () => {
-    expect(copyBlock(b(1, 7, 2, 3.5), { origin: 1, interval: 0.5 })).toEqual({ pitch: 64, text: 'mi', lyric: 'mi', chord: [3, 7], intervals: 3 });
-    expect(copyBlock(b(1, 7, 1, 2), { origin: 1, interval: 1 / 3 }).intervals).toBe(3);
-  });
-
-  it('puts the cursor on the nearest mark of the selected ruler, as long as the copy in its intervals', () => {
-    expect(cursorSpan({ origin: 1, interval: 0.25 }, 2.1, 3)).toEqual({ start: 2, end: 2.75 });
-    expect(cursorSpan({ origin: 1, interval: 2 }, 4.2, 1)).toEqual({ start: 5, end: 7 });
-  });
-
-  it('keeps the cursor right of the lane start', () => {
-    expect(cursorSpan({ origin: 0.4, interval: 0.5 }, -3, 1)).toEqual({ start: 1.4, end: 1.9 });
-  });
+describe('free places', () => {
+  const b = (id: number, laneId: number, start: number, end: number): Block => ({ id, laneId, start, end, startChainId: 1, endChainId: 1, pitch: 64, text: 'mi', lyric: 'mi', chord: [3, 7] });
 
   it('only finds a place free if no block of the lane overlaps it', () => {
     const blocks = [b(1, 7, 2, 3), b(2, 8, 3, 4)];

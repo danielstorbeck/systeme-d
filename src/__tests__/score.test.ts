@@ -19,7 +19,7 @@ const block = (laneId: number, start: number, end: number, pitch = 60, extra: Pa
   laneId,
   start: 1 + start,
   end: 1 + end,
-  chainId: 1,
+  startChainId: 1, endChainId: 1,
   pitch,
   text: 'la',
   lyric: 'la',
