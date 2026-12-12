@@ -25,7 +25,7 @@ Lanes are the horizontal tracks below the rulers, one for each voice or instrume
 - a sound: a sine, triangle, square or sawtooth wave, a drum kit, or a singing voice;
 - a volume from 0 to 100 percent.
 
-A lane can be divided into segments by segment lines, for example to mark the phrases of a melody. Segment lines belong to the worksheet, so each worksheet can divide the same lane differently.
+A lane can be divided into segments by segment lines, for example to mark the phrases of a melody. Like everything you place, a segment line goes on a mark of the selected ruler. That ruler has to have a lighter background (a "binary" ruler, which divides the main ruler's intervals into halves, quarters, eighths, …), so that the segments can be written as bars in the score; with another ruler selected, or none, no line can be set, but existing lines can still be removed. The same holds for the lines of the BPM lane. Segment lines belong to the worksheet, so each worksheet can divide the same lane differently.
 
 ## The BPM lane
 

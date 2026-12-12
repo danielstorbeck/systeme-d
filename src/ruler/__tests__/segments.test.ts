@@ -1,25 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { addLane } from '../lanes';
 import { layoutLanes, layoutRows, LANE_HEIGHT_PX, segmentRowAt } from '../layout';
-import { addSubRuler, INITIAL_RULERS, orderRulers, setRatio } from '../rulers';
-import { addSegmentLine, formatSegmentLength, removeSegmentLine, segmentLength, segmentLineAt, snapToBinaryMarks } from '../segments';
+import { addSubRuler, INITIAL_RULERS, orderRulers, selectRuler, setRatio } from '../rulers';
+import { addSegmentLine, formatSegmentLength, removeSegmentLine, segmentLength, segmentLineAt, snapToSelectedMarks } from '../segments';
 
 // 1 = 4:1 under the main ruler (binary), 2 = 3:1 under the main ruler (not binary).
 let rulers = addSubRuler(addSubRuler(INITIAL_RULERS, 0, 1), 0, 2);
 rulers = setRatio(setRatio(rulers, 1, { m: 4, n: 1 }), 2, { m: 3, n: 1 });
-const ordered = orderRulers(rulers);
+const ordered = orderRulers(selectRuler(rulers, 1));
 
 describe('segment lines', () => {
-  it('snap to the nearest mark of a binary sub-ruler only', () => {
-    // The 3:1 ruler has a mark at 1 + 1/3 ≈ 1.333, but only quarters count.
-    expect(snapToBinaryMarks(ordered, 1.34)).toBeCloseTo(1.25);
-    expect(snapToBinaryMarks(ordered, 2.9)).toBeCloseTo(3);
-    expect(snapToBinaryMarks(orderRulers(setRatio(rulers, 1, { m: 3, n: 1 })), 2)).toBeUndefined();
-    expect(snapToBinaryMarks(orderRulers(INITIAL_RULERS), 2)).toBeUndefined();
+  it('snap to the nearest mark of the selected ruler', () => {
+    expect(snapToSelectedMarks(ordered, 1.34)).toBeCloseTo(1.25);
+    expect(snapToSelectedMarks(ordered, 2.9)).toBeCloseTo(3);
+  });
+
+  it('are refused unless the selected ruler is binary', () => {
+    // The 3:1 ruler is selected: its mark at 1 + 1/3 doesn't count, nor do the quarters of the 4:1 ruler.
+    expect(snapToSelectedMarks(orderRulers(selectRuler(rulers, 2)), 1.34)).toBeUndefined();
+    expect(snapToSelectedMarks(orderRulers(rulers), 2)).toBeUndefined();
+    expect(snapToSelectedMarks(orderRulers(INITIAL_RULERS), 2)).toBeUndefined();
   });
 
   it('never snap left of the start of the lanes', () => {
-    expect(snapToBinaryMarks(ordered, 0.2)).toBeCloseTo(1);
+    expect(snapToSelectedMarks(ordered, 0.2)).toBeCloseTo(1);
   });
 
   it('are set in order, once, and removed again', () => {

@@ -62,7 +62,7 @@ import {
   rulerColor,
   segmentRowAt,
 } from './layout';
-import { addSegmentLine, formatSegmentLength, lineAt, removeSegmentLine, segmentLineAt, snapToBinaryMarks } from './segments';
+import { addSegmentLine, formatSegmentLength, lineAt, removeSegmentLine, segmentLineAt, snapToSelectedMarks } from './segments';
 import { RatioLabel } from './RatioLabel';
 import { laneAfterRemoval, removeLane, restoreLane, type LaneRemoval, type LaneWork } from './laneRemoval';
 import {
@@ -106,7 +106,7 @@ import {
   type PatternCursor,
 } from './pattern';
 import { VolumeLabel } from './VolumeLabel';
-import { addSubRuler, isBinaryRuler, MAIN_RULER_ID, orderRulers, removeRuler, selectRuler, setRatio, shiftRuler } from './rulers';
+import { addSubRuler, isBinaryRuler, MAIN_RULER_ID, orderRulers, selectRuler, setRatio, shiftRuler } from './rulers';
 import { useBlockDrawing } from './useBlockDrawing';
 import { useBranchDrag } from './useBranchDrag';
 import { usePanZoom } from './usePanZoom';
@@ -562,7 +562,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   const pointerRef = useRef<{ x: number; y: number } | null>(null);
   /**
    * What a click at this position would do in a lane's segment part: remove the set line under it, or set a line
-   * on the nearest mark of a binary sub-ruler. Undefined outside the segment parts, or with no line to set.
+   * on the nearest mark of the selected ruler if it is binary. Undefined outside the segment parts, or with no line to set.
    */
   const segmentTarget = (x: number, y: number) => {
     const { gutter, laneRows, rows } = layoutRef.current;
@@ -573,7 +573,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     const worldX = toWorld(view, x - gutter);
     const existing = segmentLineAt(laneRow.lane, worldX, SEGMENT_HIT_PX / view.scale);
     if (existing !== undefined) return { laneRow, x: existing, existing: true };
-    const snapped = snapToBinaryMarks(rows, worldX);
+    const snapped = snapToSelectedMarks(rows, worldX);
     return snapped === undefined ? undefined : { laneRow, x: snapped, existing: false };
   };
   /** Like segmentTarget, in the upper part of the BPM lane. */
@@ -585,7 +585,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     const worldX = toWorld(view, x - gutter);
     const existing = lineAt(latestRef.current.tempo.lines, worldX, SEGMENT_HIT_PX / view.scale);
     if (existing !== undefined) return { x: existing, existing: true };
-    const snapped = snapToBinaryMarks(rows, worldX);
+    const snapped = snapToSelectedMarks(rows, worldX);
     return snapped === undefined ? undefined : { x: snapped, existing: false };
   };
   /** The segment of the BPM lane whose speed a click at this position would set; undefined outside its lower part. */
@@ -1315,14 +1315,23 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     }
   };
 
-  /** Removes a sub-ruler tree, recording the removal for undo; returns false if there is no such ruler. */
+  /**
+   * Removes a sub-ruler tree, recording the removal for undo; returns false if there is no such ruler. If the selected
+   * ruler goes with it, the one that moves up into its place is selected, else the one above.
+   */
   const removeRulerById = (id: number): boolean => {
     const result = removeRulerTree(latestRef.current.rulers, id);
     if (!result) return false;
-    const next = rulerAfterRemoval(result.rulers, result.removal);
+    const selectedGone = result.removal.nodes.some((node) => node.selected);
+    const next = selectedGone ? rulerAfterRemoval(result.rulers, result.removal) : null;
     setRulers(next === null ? result.rulers : selectRuler(result.rulers, next));
     rulerUndoStackRef.current.push(result.removal);
     return true;
+  };
+
+  /** Removes a sub-ruler tree as a new action, which can be undone and makes what was undone before final. */
+  const removeRulerAction = (id: number) => {
+    if (removeRulerById(id)) rulerRedoStackRef.current = [];
   };
 
   /** The selected sub-ruler's marks, or undefined if none is selected. */
@@ -1933,7 +1942,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         if (id !== null) setRulers(moveRuler(rulers, id, command.offset));
         return;
       case 'remove':
-        if (id !== null && removeRulerById(id)) rulerRedoStackRef.current = [];
+        if (id !== null) removeRulerAction(id);
         return;
       case 'undo': {
         const removal = rulerUndoStackRef.current.pop();
@@ -2463,9 +2472,9 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
               type="button"
               className="ruler-button"
               style={{ top: row.controlTop, right: DELETE_BUTTON_RIGHT_PX, width: CONTROL_SIZE_PX, height: CONTROL_SIZE_PX }}
-              data-help="Delete this sub-ruler and the rulers derived from it"
+              data-help="Delete this sub-ruler and the rulers derived from it; z in ruler mode undoes it"
               aria-label="Delete sub-ruler"
-              onClick={() => setRulers((current) => removeRuler(current, row.node.id))}
+              onClick={() => removeRulerAction(row.node.id)}
             >
               <TrashIcon />
             </button>

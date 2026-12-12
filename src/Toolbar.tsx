@@ -768,7 +768,7 @@ export function Toolbar({
           data-help={
             segmentation
               ? 'Hide the segment lines above the lanes'
-              : 'Show segment lines above the lanes: click there to set a line on a mark of a ruler with a lighter background, click a line to remove it'
+              : 'Show segment lines above the lanes: click there to set a line on a mark of the selected ruler, which needs a lighter background; click a line to remove it'
           }
           onClick={() => onSegmentationChange(!segmentation)}
         >
@@ -781,7 +781,7 @@ export function Toolbar({
           data-help={
             bpmLane
               ? 'Hide the BPM lane; the speeds set in it still apply'
-              : 'Show the BPM lane below the rulers: click its upper part to set or remove a segment line, click a segment to give it its own speed'
+              : 'Show the BPM lane below the rulers: click its upper part to set a segment line on a mark of the selected ruler (one with a lighter background) or remove one, click a segment to give it its own speed'
           }
           onClick={() => onBpmLaneChange(!bpmLane)}
         >
@@ -915,7 +915,7 @@ export function Toolbar({
               <li>Click a rectangle to highlight it; hold the button down on it to hear it.</li>
               <li>Roll the wheel over a rectangle to change its pitch.</li>
               <li>Click a lane name to select the lane; roll the wheel over its volume to change it.</li>
-              <li>With &quot;Segmentation&quot; on, click above a lane to set or remove a segment line.</li>
+              <li>With &quot;Segmentation&quot; on, click above a lane to set a segment line on a mark of the selected ruler, if it has a lighter background, or to remove a line.</li>
               <li>With &quot;BPM lane&quot; on, click its upper part to set or remove a segment line, and a segment to type its own speed.</li>
             </ul>
             <p className="hint">With mouse and keyboard:</p>

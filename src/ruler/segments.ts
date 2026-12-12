@@ -4,28 +4,24 @@ import { FIRST_MARK } from './viewport';
 
 /**
  * Lane segmentation: with segmentation shown, every lane has an upper part holding vertical lines that divide
- * the lane into segments. A line sits at a world x on a mark of a binary sub-ruler (see isBinaryRuler).
+ * the lane into segments. A line is set on a mark of the selected ruler, which has to be binary (see isBinaryRuler).
  */
 
 /** Two lines closer than this (in world units) are the same line. */
 const SAME_LINE = 1e-9;
 
 /**
- * The mark nearest x among the marks of all binary sub-rulers, never left of the lanes' start;
- * undefined if there is no binary sub-ruler.
+ * The mark of the selected ruler nearest x, never left of the lanes' start; undefined if no ruler is selected or the
+ * selected one isn't binary.
  */
-export function snapToBinaryMarks(rulers: OrderedRuler[], x: number): number | undefined {
-  let best: number | undefined;
-  for (const ruler of rulers) {
-    if (!isBinaryRuler(ruler)) continue;
-    const { origin, interval } = ruler;
-    let k = Math.round((x - origin) / interval);
-    // Lanes start at the main ruler's first mark; a line left of it would be outside the lane.
-    if (origin + k * interval < FIRST_MARK - SAME_LINE) k = Math.ceil((FIRST_MARK - SAME_LINE - origin) / interval);
-    const mark = origin + k * interval;
-    if (best === undefined || Math.abs(mark - x) < Math.abs(best - x)) best = mark;
-  }
-  return best;
+export function snapToSelectedMarks(rulers: OrderedRuler[], x: number): number | undefined {
+  const ruler = rulers.find((r) => r.node.selected);
+  if (!ruler || !isBinaryRuler(ruler)) return undefined;
+  const { origin, interval } = ruler;
+  let k = Math.round((x - origin) / interval);
+  // Lanes start at the main ruler's first mark; a line left of it would be outside the lane.
+  if (origin + k * interval < FIRST_MARK - SAME_LINE) k = Math.ceil((FIRST_MARK - SAME_LINE - origin) / interval);
+  return origin + k * interval;
 }
 
 /** The line of the lane nearest x and at most tolerance away from it, or undefined if there is none. */
