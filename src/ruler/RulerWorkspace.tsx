@@ -77,7 +77,7 @@ import {
 } from './worksheets';
 import { moveRuler, neighbourRuler, removeRulerTree, restoreRulerTree, rulerAfterRemoval, type RulerRemoval } from './rulerTree';
 import type { Command, Mode } from '../modes';
-import { moveBorder, placeBorders, resolveBorders, type Borders } from './borders';
+import { moveBorder, placeBorders, type Borders } from './borders';
 import {
   copyPattern,
   cursorOn,
@@ -418,15 +418,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<View>(initialState ? initialSheet.view : INITIAL_VIEW);
-  /** The borders of border mode, or null while hidden. */
+  /** The borders of border mode, or null while hidden; they stay where they were put when the rulers change. */
   const bordersRef = useRef<Borders | null>(null);
-  /** The borders at the current positions of the marks they sit on, or null while hidden. */
-  const currentBorders = (): Borders | null => {
-    const borders = bordersRef.current;
-    if (!borders) return null;
-    bordersRef.current = resolveBorders(borders, layoutRef.current.rows);
-    return bordersRef.current;
-  };
   const layoutRef = useRef({ rows, gutter, laneRows, tempoRow, blocks, highlightedId });
   /** The chain of the selected ruler, or undefined if none is selected. */
   const selectedChain = () => {
@@ -513,8 +506,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   const patternChoice = () => {
     const { laneRows, blocks } = layoutRef.current;
     const laneIds = laneRows.map((row) => row.lane.id);
-    const borders = currentBorders();
-    const range = patternRange(borders && { left: borders.left.x, right: borders.right.x }, blocks);
+    const range = patternRange(bordersRef.current, blocks);
     const candidates = patternCandidates(blocks, laneIds, range);
     const state = patternRef.current;
     let cursor = state.cursor;
@@ -964,14 +956,14 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       ctx.stroke();
     }
 
-    // The borders run across the rulers and the lanes, each on a mark of the ruler it was last moved on.
-    const borders = currentBorders();
+    // The borders run across the rulers and the lanes.
+    const borders = bordersRef.current;
     if (borders) {
       const { left, right } = borders;
       ctx.strokeStyle = style.getPropertyValue('--border-line').trim() || 'green';
       ctx.lineWidth = BORDER_LINE_WIDTH;
       ctx.beginPath();
-      for (const { x: worldX } of [left, right]) {
+      for (const worldX of [left, right]) {
         const x = Math.round(toScreen(viewRef.current, worldX)) + (BORDER_LINE_WIDTH % 2) / 2;
         ctx.moveTo(x, 0);
         ctx.lineTo(x, height);
@@ -1338,7 +1330,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
 
   const borderCommand = (command: Command) => {
     const row = selectedRulerRow();
-    const borders = currentBorders();
+    const borders = bordersRef.current;
     if (command.action === 'hide') bordersRef.current = null;
     else if (command.action === 'border' && row && borders) {
       bordersRef.current = moveBorder(borders, row, command.side, command.offset);
@@ -1347,9 +1339,9 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   };
 
   /** Where transport mode starts: the left border if the borders are visible, else mark 1 of the main ruler. */
-  const transportStart = () => currentBorders()?.left.x ?? FIRST_MARK;
+  const transportStart = () => bordersRef.current?.left ?? FIRST_MARK;
   /** Where transport mode ends: the right border if the borders are visible, else the end of the last block. */
-  const transportEnd = () => currentBorders()?.right.x ?? playbackEnd(latestRef.current.blocks);
+  const transportEnd = () => bordersRef.current?.right ?? playbackEnd(latestRef.current.blocks);
 
   const transportCommand = (command: Command) => {
     const playback = playbackRef.current;

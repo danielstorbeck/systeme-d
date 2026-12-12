@@ -60,8 +60,8 @@ export const MODE_SUMMARIES: Record<Mode, string> = {
   what: 'explain the most important elements of Système D and their properties',
   extension: 'resize the highlighted rectangle mark by mark of the selected sub-ruler, into free space, at least one interval wide',
   lane: 'create, remove, select and move lanes; the lanes are the same in all worksheets',
-  ruler: 'derive, remove, select and move sub-rulers',
-  border: 'mark an interval with two green borders, moved along the marks of the selected ruler',
+  ruler: 'derive, remove, select and move sub-rulers; changing or removing a ruler moves nothing that was placed with it',
+  border: 'mark an interval with two green borders, moved along the marks of the selected ruler; they stay where they are when rulers change',
   transport: 'play, stop and loop, between the borders if they are visible',
   next: 'add rectangles and empty spaces one after the other, to the right of the highlighted rectangle',
   pattern: 'choose rectangles of some lanes between the borders, copy (or cut) them as a pattern and paste it into empty space, or integrate its rectangles one by one into the empty places among others, or overwrite or trim the rectangles in its way, once or several times in a row; a copied pattern can be pasted in another worksheet',
@@ -414,7 +414,7 @@ const OTHER_KEYS: Partial<Record<Mode, KeyHelp[]>> = {
     {
       keys: 'm b',
       description:
-        'if the borders are hidden, puts the left one on the leftmost mark in view and the right one on the mark nearest the middle; needs a selected sub-ruler. A border stays on the mark of the ruler it was last moved on, also when another ruler is selected',
+        'if the borders are hidden, puts the left one on the leftmost mark in view and the right one on the mark nearest the middle; needs a selected sub-ruler. A border stays where it is when another ruler is selected, or a ruler is changed or removed; from between two marks of the selected ruler, its first step goes to the neighbouring mark',
     },
   ],
   next: [

@@ -14,6 +14,8 @@ The main ruler runs along the top of the worksheet and measures time in evenly s
 
 At most one sub-ruler is selected at a time. The selected ruler is the grid you draw on and resize rectangles with.
 
+The rulers are the grid for what you place next. Changing a ruler's ratio or shift, or deleting it, moves nothing that was placed with it: rectangles, borders, segment lines and BPM lines stay where they are. Each edge of a rectangle keeps a copy of the ruler it was placed on, so recreating a ruler from a rectangle and pasting it exactly still work after its ruler has changed.
+
 ## Lanes
 
 Lanes are the horizontal tracks below the rulers, one for each voice or instrument. Every lane has:

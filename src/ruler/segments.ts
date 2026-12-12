@@ -69,9 +69,9 @@ const MAX_DENOMINATOR = 4096;
 
 /**
  * The length of the segment from line a to line b in main-ruler intervals, as a fraction k/m in lowest terms.
- * Lines on marks of binary sub-rulers always give a power of two for m; other denominators can only come from
- * lines set before their ruler was shifted off the main ruler's marks. Undefined if no fraction with a
- * denominator up to MAX_DENOMINATOR fits.
+ * Lines on marks of binary sub-rulers always give a power of two for m, and lines stay where they are set whatever
+ * happens to the rulers afterwards; other denominators can only come from projects saved by older versions.
+ * Undefined if no fraction with a denominator up to MAX_DENOMINATOR fits.
  */
 export function segmentLength(a: number, b: number): { k: number; m: number } | undefined {
   const length = Math.abs(b - a);
