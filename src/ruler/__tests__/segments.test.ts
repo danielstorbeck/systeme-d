@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addLane } from '../lanes';
 import { layoutLanes, layoutRows, LANE_HEIGHT_PX, segmentRowAt } from '../layout';
 import { addSubRuler, INITIAL_RULERS, orderRulers, selectRuler, setRatio } from '../rulers';
-import { addSegmentLine, formatSegmentLength, removeSegmentLine, segmentLength, segmentLineAt, snapToSelectedMarks } from '../segments';
+import { addSegmentLine, formatSegmentLength, removeSegmentLine, repeatedLines, segmentLength, segmentLineAt, snapToSelectedMarks } from '../segments';
 
 // 1 = 4:1 under the main ruler (binary), 2 = 3:1 under the main ruler (not binary).
 let rulers = addSubRuler(addSubRuler(INITIAL_RULERS, 0, 1), 0, 2);
@@ -59,5 +59,20 @@ describe('segment lengths', () => {
     expect(formatSegmentLength(2, 4)).toBe('2/1');
     expect(formatSegmentLength(1, 1 + 5 / 1024)).toBe('5/1024');
     expect(segmentLength(1 + 1 / 12, 1.25)).toEqual({ k: 1, m: 6 });
+  });
+});
+
+describe('repeated bar lines', () => {
+  it('repeat the last segment after the last line, as the score does', () => {
+    expect(repeatedLines([2, 2.5], 0, 4)).toEqual([3, 3.5, 4]);
+    // One line: the segment from mark 1 to it repeats.
+    expect(repeatedLines([1.75], 0, 3)).toEqual([2.5]);
+    expect(repeatedLines([2.5, 2], 0, 3.5)).toEqual([3, 3.5]);
+  });
+
+  it('start just before the view, and are none without lines right of mark 1', () => {
+    expect(repeatedLines([2], 10.5, 12)).toEqual([10, 11, 12]);
+    expect(repeatedLines([], 0, 10)).toEqual([]);
+    expect(repeatedLines([1], 0, 10)).toEqual([]);
   });
 });

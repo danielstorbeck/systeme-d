@@ -63,7 +63,7 @@ import {
   rulerColor,
   segmentRowAt,
 } from './layout';
-import { addSegmentLine, formatSegmentLength, lineAt, removeSegmentLine, segmentLineAt, snapToSelectedMarks } from './segments';
+import { addSegmentLine, formatSegmentLength, lineAt, removeSegmentLine, repeatedLines, SAME_LINE, segmentLineAt, snapToSelectedMarks } from './segments';
 import { RatioLabel } from './RatioLabel';
 import { laneAfterRemoval, removeLane, type LaneWork } from './laneRemoval';
 import {
@@ -303,8 +303,6 @@ const OWN_TEMPO_FONT = '600 12px system-ui, sans-serif';
 const TEMPO_INPUT_MIN_WIDTH_PX = 56;
 /** A segment's length is only shown if it fits between its lines with this much room on either side. */
 const SEGMENT_LABEL_PADDING_PX = 3;
-/** A BPM line this close to a segment line (in main-ruler intervals) is the same line. */
-const SAME_LINE_EPSILON = 1e-9;
 /** The volume label spans the width of the delete and plus buttons above it. */
 const VOLUME_LABEL_WIDTH_PX = RIGHT_GUTTER_PX - 2 * PLUS_BUTTON_RIGHT_PX;
 
@@ -725,7 +723,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
 
     const style = getComputedStyle(canvas);
     // With segmentation on, a thin line parts each lane's segment lines (above) from its blocks (below). Each lane
-    // also shows the BPM lane's lines muted, as they are bar lines in every staff of the score. The line a click
+    // also shows the BPM lane's lines muted, as they are bar lines in every staff of the score, and after the last
+    // line the bars the score repeats: the last segment of its own lines, or else of the BPM lane's. The line a click
     // would set is drawn muted under the pointer; a set line under the pointer, which a click removes, in the
     // highlight colour.
     const pointer = pointerRef.current;
@@ -735,9 +734,9 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     const lineX = (worldX: number) => Math.round(toScreen(viewRef.current, worldX)) + 0.5;
     const muted = style.getPropertyValue('--muted').trim() || ink;
     /**
-     * The segment lines in the part from segmentTop to top, the `borrowed` ones muted where no segment line is, with
-     * the length of each segment between them, and the line under the pointer, if any. The lengths are muted if
-     * there are only borrowed lines.
+     * The segment lines in the part from segmentTop to top, the `borrowed` ones and the repeated ones after the last
+     * line muted where no segment line is, with the length of each segment between them, and the line under the
+     * pointer, if any. The lengths are muted if there are only borrowed lines.
      */
     const drawSegmentPart = (
       lines: number[],
@@ -746,7 +745,10 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       hovered: { x: number; existing: boolean } | undefined,
       borrowed: number[] = [],
     ) => {
-      const extra = borrowed.filter((b) => !lines.some((line) => Math.abs(line - b) < SAME_LINE_EPSILON));
+      const repeated = repeatedLines(lines.length > 0 ? lines : borrowed, toWorld(viewRef.current, 0), toWorld(viewRef.current, rulerWidth));
+      const extra = [...borrowed, ...repeated].filter(
+        (b, i, all) => !lines.some((line) => Math.abs(line - b) < SAME_LINE) && all.findIndex((other) => Math.abs(other - b) < SAME_LINE) === i,
+      );
       ctx.lineWidth = 1;
       ctx.strokeStyle = thinColor;
       ctx.beginPath();

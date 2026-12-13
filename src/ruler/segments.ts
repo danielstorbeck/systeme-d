@@ -8,7 +8,27 @@ import { FIRST_MARK } from './viewport';
  */
 
 /** Two lines closer than this (in world units) are the same line. */
-const SAME_LINE = 1e-9;
+export const SAME_LINE = 1e-9;
+/** At most this many repeated lines are given (see repeatedLines). */
+const MAX_REPEATED_LINES = 10000;
+
+/**
+ * The bar lines that follow the last of the lines in the score: the last segment repeated, the first one counted
+ * from mark 1, as the score does (see barsOf); only those between `from` and `to` (world x), with the one before
+ * `from`, so that the segment reaching into view is complete. None without lines right of mark 1.
+ */
+export function repeatedLines(lines: number[], from: number, to: number): number[] {
+  const after = lines.filter((x) => x > FIRST_MARK + SAME_LINE).sort((a, b) => a - b);
+  if (after.length === 0) return [];
+  const last = after[after.length - 1];
+  const before = after.filter((x) => x < last - SAME_LINE);
+  const length = last - (before.length > 0 ? before[before.length - 1] : FIRST_MARK);
+  const repeated: number[] = [];
+  for (let k = Math.max(1, Math.ceil((from - last) / length) - 1); last + k * length <= to && repeated.length < MAX_REPEATED_LINES; k++) {
+    repeated.push(last + k * length);
+  }
+  return repeated;
+}
 
 /**
  * The mark of the selected ruler nearest x, never left of the lanes' start; undefined if no ruler is selected or the
