@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   AUTOSAVE_KEY,
+  DEFAULT_SETTINGS,
   LEGACY_AUTOSAVE_KEY,
   cleanProjectName,
   dumpFileName,
@@ -72,11 +73,23 @@ describe('project documents', () => {
     expect(parseProject(serializeProject(doc))).toEqual(doc);
   });
 
-  it('have a key for undo that ignores the current worksheet, the views, the selected ruler and the order of keys', () => {
+  it('keep the settings and the borders, defaulting the settings for projects saved without them', () => {
+    const settings = { loop: true, segmentation: true, bpmLane: true, placement: 'scaled' as const };
+    const bordered = { ...state, currentWorksheetId: 1, worksheets: [{ ...sheet, borders: { left: 1, right: 5 / 3 } }] };
+    const saved = toDocument('Song', bordered, 96, settings);
+    expect(parseProject(serializeProject(saved))).toEqual(saved);
+    expect(parseProject(withField('settings', undefined)).settings).toEqual(DEFAULT_SETTINGS);
+    expect(parseProject(withField('settings', { loop: true })).settings).toEqual({ ...DEFAULT_SETTINGS, loop: true });
+    expect(() => parseProject(withField('settings', { placement: 'sideways' }))).toThrow(/settings.placement/);
+    expect(() => parseProject(withSheetField('borders', { left: 1 }))).toThrow(/borders/);
+  });
+
+  it('have a key for undo that ignores the current worksheet, the views, the borders, the selected ruler and the order of keys', () => {
     const key = workKey(state, 120);
     const reordered = { ...state, worksheets: state.worksheets.map(({ view, blocks, ...sheet }) => ({ view: { ...view, offsetX: 9 }, ...sheet, blocks: blocks.map((b) => Object.fromEntries(Object.entries(b).reverse()) as typeof b) })) };
     expect(workKey({ ...reordered, currentWorksheetId: 1 }, 120)).toBe(key);
     expect(workKey({ ...state, worksheets: [{ ...sheet, rulers: selectRuler(sheet.rulers, 1) }, state.worksheets[1]] }, 120)).toBe(key);
+    expect(workKey({ ...state, worksheets: [{ ...sheet, borders: { left: 1, right: 2 } }, state.worksheets[1]] }, 120)).toBe(key);
     expect(workKey(state, 90)).not.toBe(key);
     expect(workKey({ ...state, worksheets: [{ ...sheet, blocks: [{ ...blocks[0], pitch: 65 }] }, state.worksheets[1]] }, 120)).not.toBe(key);
     expect(workKey({ ...state, worksheets: [{ ...sheet, name: 'Bridge' }, state.worksheets[1]] }, 120)).not.toBe(key);

@@ -875,7 +875,7 @@ export function Toolbar({
         <button
           type="button"
           className="toolbar-button toolbar-cell span-4"
-          data-help="Download a security copy as dump.<name>.<date_time>.json, then start over with one worksheet with only the main ruler"
+          data-help="Download a security copy as dump.<name>.<date_time>.json, then start over with one worksheet with only the main ruler and the default settings"
           onClick={() => {
             onNew();
             setPending(false);

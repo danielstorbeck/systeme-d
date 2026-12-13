@@ -20,6 +20,8 @@ import {
   scoreFileName,
   serializeProject,
   toDocument,
+  DEFAULT_SETTINGS,
+  type ProjectSettings,
   type ProjectDocument,
   type WorkspaceState,
 } from './project';
@@ -70,10 +72,20 @@ export function App() {
   const bpmRef = useRef(bpm);
   bpmRef.current = bpm;
   const [playing, setPlaying] = useState(false);
-  const [loop, setLoop] = useState(false);
-  const [segmentation, setSegmentation] = useState(false);
-  const [bpmLane, setBpmLane] = useState(false);
-  const [placement, setPlacement] = useState<Placement>('exact');
+  const [loop, setLoop] = useState(restored?.settings.loop ?? DEFAULT_SETTINGS.loop);
+  const [segmentation, setSegmentation] = useState(restored?.settings.segmentation ?? DEFAULT_SETTINGS.segmentation);
+  const [bpmLane, setBpmLane] = useState(restored?.settings.bpmLane ?? DEFAULT_SETTINGS.bpmLane);
+  const [placement, setPlacement] = useState<Placement>(restored?.settings.placement ?? DEFAULT_SETTINGS.placement);
+  /** The settings saved with the project. */
+  const settings: ProjectSettings = { loop, segmentation, bpmLane, placement };
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const applySettings = (settings: ProjectSettings) => {
+    setLoop(settings.loop);
+    setSegmentation(settings.segmentation);
+    setBpmLane(settings.bpmLane);
+    setPlacement(settings.placement);
+  };
   const [mode, setMode] = useState<Mode>(DEFAULT_MODE);
   const [laneKey, setLaneKey] = useState<Key | undefined>();
   const [laneSound, setLaneSound] = useState<Sound | undefined>();
@@ -98,7 +110,7 @@ export function App() {
 
   const autosaveNow = useCallback(() => {
     const workspace = workspaceRef.current;
-    if (workspace) saveAutosave(toDocument(projectNameRef.current, workspace.getState(), bpmRef.current));
+    if (workspace) saveAutosave(toDocument(projectNameRef.current, workspace.getState(), bpmRef.current, settingsRef.current));
   }, []);
 
   // Changes are saved shortly after they happen; the view (pan and zoom) is saved along with them
@@ -109,7 +121,7 @@ export function App() {
     timerRef.current = window.setTimeout(autosaveNow, AUTOSAVE_DELAY_MS);
   }, [autosaveNow]);
 
-  useEffect(scheduleAutosave, [projectName, bpm, scheduleAutosave]);
+  useEffect(scheduleAutosave, [projectName, bpm, loop, segmentation, bpmLane, placement, scheduleAutosave]);
 
   useEffect(() => {
     const flush = () => {
@@ -132,7 +144,7 @@ export function App() {
     const workspace = workspaceRef.current;
     const name = cleanProjectName(projectName);
     if (!workspace || name === null) return;
-    download(projectFileName(name, new Date()), toDocument(name, workspace.getState(), bpm));
+    download(projectFileName(name, new Date()), toDocument(name, workspace.getState(), bpm, settings));
   };
 
   /** The project's name for file names, and the current worksheet's after it: "<project>.<sheet>". */
@@ -187,7 +199,7 @@ export function App() {
 
   /**
    * Starts over: first downloads a security copy of the current work as dump.<name>.<date_time>.json (always, even
-   * right after saving), then keeps one worksheet with only the main ruler, zoomed so that marks 1 to 7 fill the width, with looping, segmentation and the BPM lane off, the default speed and
+   * right after saving), then keeps one worksheet with only the main ruler, zoomed so that marks 1 to 7 fill the width, with the default settings (looping, segmentation and the BPM lane off, Exact placement), the default speed and
    * the name "unnamed". The tool bar sets depeche mode.
    */
   const startNew = () => {
@@ -195,12 +207,10 @@ export function App() {
     if (!workspace) return;
     const state = workspace.getState();
     const name = cleanProjectName(projectName) ?? NEW_PROJECT_NAME;
-    download(dumpFileName(name, new Date()), toDocument(name, state, bpm));
+    download(dumpFileName(name, new Date()), toDocument(name, state, bpm, settings));
     workspace.loadState(emptyState(currentSheet(state).sheet.view));
     workspace.showFirstMarks(NEW_PROJECT_MARK_COUNT);
-    setLoop(false);
-    setSegmentation(false);
-    setBpmLane(false);
+    applySettings(DEFAULT_SETTINGS);
     setBpm(DEFAULT_BPM);
     setProjectName(NEW_PROJECT_NAME);
   };
@@ -217,6 +227,7 @@ export function App() {
     workspaceRef.current?.loadState(doc);
     setProjectName(projectNameFromFileName(file.name) || doc.name);
     setBpm(doc.bpm);
+    applySettings(doc.settings);
   };
 
   return (

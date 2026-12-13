@@ -4,6 +4,8 @@
 
 A project is everything you work on at one time, saved in one file. It has a name and a tempo in beats per minute (BPM), and it holds the lanes and one or more worksheets. Système D also keeps the project in the browser while you work, so nothing is lost when you close the window.
 
+Everything you set up is saved with the project: the work itself, each worksheet's view, borders and selected ruler, and the settings of the tool bar (Loop, Segmentation, BPM lane and the placement). Only where you are in your editing is not saved: the mode, the highlight, the selections of lane and pattern modes, and the cursors, including the playhead, which only lasts while you are in transport mode.
+
 ## Worksheets
 
 A worksheet is one page of the project. Each worksheet has its own sub-rulers, rectangles, segment lines, BPM lane, view and borders, and each is exported on its own. The lanes and the default tempo are shared by all worksheets, so you can try out variations of the same piece side by side. A worksheet has a name, which you can change in the Sheet field.
@@ -51,7 +53,7 @@ There is one clipboard: c in depeche mode copies the highlighted rectangle into 
 
 ## Borders and the playhead
 
-Two green borders can mark an interval of the worksheet. Playback, looping and pattern mode work between the borders while they are visible. The playhead shows where playback is.
+Two green borders can mark an interval of the worksheet. Playback, looping and pattern mode work between the borders while they are visible. They are saved with the worksheet. The playhead shows where playback is.
 
 ## Undo
 

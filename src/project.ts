@@ -6,6 +6,7 @@ import { DEFAULT_SOUND, isSound } from './sound';
 import { DEFAULT_LYRIC, DEFAULT_TEXT, isVoiceText } from './xsampa';
 import { findChain, type PooledChain } from './ruler/chains';
 import { keepOrAttribute } from './ruler/edges';
+import { isPlacement, type Placement } from './ruler/pattern';
 import { DEFAULT_VOLUME, isVolume, type Block, type Lane, type StoredLane } from './ruler/lanes';
 import { isSegments } from './ruler/segments';
 import { MAIN_RULER_ID, withSelection, type Ratio, type RulerNode } from './ruler/rulers';
@@ -24,12 +25,23 @@ export interface WorkspaceState {
   currentWorksheetId: number;
 }
 
+/** The tool bar's settings that are saved with the project. */
+export interface ProjectSettings {
+  loop: boolean;
+  segmentation: boolean;
+  bpmLane: boolean;
+  placement: Placement;
+}
+
+export const DEFAULT_SETTINGS: ProjectSettings = { loop: false, segmentation: false, bpmLane: false, placement: 'exact' };
+
 /** What is autosaved and written to project files. Bump the version when the format changes. */
 export interface ProjectDocument extends WorkspaceState {
   version: typeof PROJECT_VERSION;
   name: string;
   /** Playback speed. */
   bpm: number;
+  settings: ProjectSettings;
 }
 
 /**
@@ -51,13 +63,18 @@ export function emptyState(view: View = INITIAL_VIEW): WorkspaceState {
   return { lanes: [], lanesCreated: 0, worksheets: [emptyWorksheet(1, FIRST_WORKSHEET_NAME, view)], currentWorksheetId: 1 };
 }
 
-export function toDocument(name: string, state: WorkspaceState, bpm: number = DEFAULT_BPM): ProjectDocument {
-  return { version: PROJECT_VERSION, name, bpm, ...state };
+export function toDocument(
+  name: string,
+  state: WorkspaceState,
+  bpm: number = DEFAULT_BPM,
+  settings: ProjectSettings = DEFAULT_SETTINGS,
+): ProjectDocument {
+  return { version: PROJECT_VERSION, name, bpm, settings, ...state };
 }
 
 /**
  * A key for comparing the work of states, with the project's BPM: equal exactly when they differ at most in what is
- * no change to the work, i.e. which worksheet is current, the views, and which ruler is selected.
+ * no change to the work, i.e. which worksheet is current, the views, the borders and which ruler is selected.
  */
 export function workKey(state: WorkspaceState, bpm: number): string {
   // Objects are written with their keys in order, so that the same work built in different ways gives the same key.
@@ -67,7 +84,7 @@ export function workKey(state: WorkspaceState, bpm: number): string {
     bpm,
     lanes: state.lanes,
     lanesCreated: state.lanesCreated,
-    worksheets: state.worksheets.map(({ view: _view, rulers, ...sheet }) => ({
+    worksheets: state.worksheets.map(({ view: _view, borders: _borders, rulers, ...sheet }) => ({
       ...sheet,
       rulers: rulers.map(({ selected: _selected, ...ruler }) => ruler),
     })),
@@ -101,9 +118,16 @@ export function parseProject(text: string): ProjectDocument {
   if (data.version !== PROJECT_VERSION && data.version !== 2 && data.version !== 1) {
     throw new Error(`Unsupported project version ${JSON.stringify(data.version)}; expected ${PROJECT_VERSION}.`);
   }
-  const { name, bpm, lanes, lanesCreated } = data;
+  const { name, bpm, lanes, lanesCreated, settings } = data;
   check(typeof name === 'string', 'name');
   check(bpm === undefined || isBpm(bpm), 'bpm');
+  check(settings === undefined || isObject(settings), 'settings');
+  const setting = <T>(key: keyof ProjectSettings, valid: (value: unknown) => value is T): T => {
+    const value = settings?.[key];
+    check(value === undefined || valid(value), `settings.${key}`);
+    return (value ?? DEFAULT_SETTINGS[key]) as T;
+  };
+  const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
   check(Array.isArray(lanes) && lanes.every(isLane), 'lanes');
   check(isCount(lanesCreated), 'lanesCreated');
 
@@ -127,6 +151,13 @@ export function parseProject(text: string): ProjectDocument {
     name,
     // Projects saved before playback get the default speed.
     bpm: bpm ?? DEFAULT_BPM,
+    // Projects saved before the settings were saved get the defaults.
+    settings: {
+      loop: setting('loop', isBoolean),
+      segmentation: setting('segmentation', isBoolean),
+      bpmLane: setting('bpmLane', isBoolean),
+      placement: setting('placement', isPlacement),
+    },
     // Projects saved before lanes had keys, sounds or volumes get the defaults.
     lanes: lanes.map(({ segments: _, ...lane }) => ({
       ...lane,
@@ -145,7 +176,7 @@ export function parseProject(text: string): ProjectDocument {
 /** Reads a worksheet; error messages name its fields with `prefix` before them. */
 function parseWorksheet(data: unknown, prefix: string): Worksheet {
   check(isObject(data), 'worksheets');
-  const { id, name, rulers, blocks, chains, segments, tempo, view } = data;
+  const { id, name, rulers, blocks, chains, segments, tempo, view, borders } = data;
   const field = (name: string) => `${prefix}${name}`;
   check(isCount(id), field('id'));
   check(typeof name === 'string', field('name'));
@@ -158,6 +189,7 @@ function parseWorksheet(data: unknown, prefix: string): Worksheet {
   );
   check(tempo === undefined || isTempoLane(tempo), field('tempo'));
   check(isObject(view) && isFiniteNumber(view.offsetX) && isFiniteNumber(view.scale) && view.scale > 0, field('view'));
+  check(borders === undefined || (isObject(borders) && isFiniteNumber(borders.left) && isFiniteNumber(borders.right)), field('borders'));
   return {
     id,
     name,
@@ -181,6 +213,7 @@ function parseWorksheet(data: unknown, prefix: string): Worksheet {
     // Worksheets saved before the BPM lane get an empty one.
     tempo: tempo ?? EMPTY_TEMPO,
     view: clampView({ offsetX: view.offsetX, scale: view.scale }),
+    ...(isObject(borders) ? { borders: { left: borders.left as number, right: borders.right as number } } : {}),
   };
 }
 

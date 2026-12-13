@@ -61,7 +61,7 @@ export const MODE_SUMMARIES: Record<Mode, string> = {
   extension: 'resize the highlighted rectangle mark by mark of the selected ruler, into free space, as long as it keeps a length',
   lane: 'create, remove, select and move lanes; the lanes are the same in all worksheets',
   ruler: 'select the main ruler or a sub-ruler, and derive, remove and move sub-rulers; one ruler is always selected, at first the main ruler. Changing or removing a ruler moves nothing that was placed with it',
-  border: 'mark an interval with two green borders, moved along the marks of the selected ruler; they stay where they are when rulers change',
+  border: 'mark an interval with two green borders, moved along the marks of the selected ruler; they stay where they are when rulers change, and are saved with the worksheet',
   transport: 'play, stop and loop, between the borders if they are visible',
   next: 'add rectangles and empty spaces one after the other, to the right of the highlighted rectangle',
   pattern: 'choose rectangles of some lanes between the borders, copy (or cut) them as a pattern and paste it into empty space, or integrate its rectangles one by one into the empty places among others, or overwrite or trim the rectangles in its way, once or several times in a row; a copied pattern can be pasted in another worksheet',

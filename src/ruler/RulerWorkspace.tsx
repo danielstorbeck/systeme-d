@@ -216,21 +216,19 @@ export interface WorksheetEntry {
 }
 
 /**
- * A worksheet with what the workspace keeps of it while another one is shown: the highlight, the borders, the
+ * A worksheet with what the workspace keeps of it while another one is shown, without saving it: the highlight, the
  * playhead and pattern mode's choice. The paste cursors and next mode's green line are not kept.
  */
 interface SheetSession {
   sheet: Worksheet;
   highlightedId: number | null;
-  borders: Borders | null;
   playhead: number | null;
   patternSelection: Set<number>;
 }
 
-const freshSession = (sheet: Worksheet, borders: Borders | null = null): SheetSession => ({
+const freshSession = (sheet: Worksheet): SheetSession => ({
   sheet,
   highlightedId: null,
-  borders,
   playhead: null,
   patternSelection: new Set(),
 });
@@ -1094,9 +1092,9 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         segments: segmentsOf(lanes),
         tempo: latestRef.current.tempo,
         view: viewRef.current,
+        ...(bordersRef.current && { borders: bordersRef.current }),
       },
       highlightedId: layoutRef.current.highlightedId,
-      borders: bordersRef.current,
       playhead: playheadRef.current,
       patternSelection: patternRef.current.selection,
     });
@@ -1125,7 +1123,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     updateChains(sheet.chains);
     setHighlightedId(session.highlightedId);
     viewRef.current = sheet.view;
-    bordersRef.current = session.borders;
+    bordersRef.current = sheet.borders ?? null;
     playheadRef.current = session.playhead;
     patternRef.current = { cursor: null, selection: session.patternSelection };
     // What only lasts while in a mode starts afresh.
@@ -1166,7 +1164,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     const name = sheetListRef.current.find((entry) => entry.id === current.sheet.id)?.name ?? '';
     const copy = copyWorksheet(current.sheet, nextSheetIdRef.current++, copyName(name), nextBlockIdRef.current);
     nextBlockIdRef.current = copy.nextBlockId;
-    insertSheet(freshSession(copy.sheet, current.borders));
+    insertSheet(freshSession(copy.sheet));
   };
 
   const deleteSheet = (): boolean => {
@@ -1257,6 +1255,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     else if (command.action === 'border' && row && borders) {
       bordersRef.current = moveBorder(borders, row, command.side, command.offset);
     }
+    onChangeRef.current?.();
     requestDraw();
   };
 
@@ -1976,7 +1975,12 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       const ids = new Set(sheet.blocks.map((b) => b.id));
       sessions.set(sheet.id, {
         ...old,
-        sheet: { ...sheet, rulers: withSelection(sheet.rulers.map((r) => ({ ...r, selected: r.id === selected }))), view: old.sheet.view },
+        sheet: {
+          ...sheet,
+          rulers: withSelection(sheet.rulers.map((r) => ({ ...r, selected: r.id === selected }))),
+          view: old.sheet.view,
+          ...(old.sheet.borders && { borders: old.sheet.borders }),
+        },
         highlightedId: old.highlightedId !== null && ids.has(old.highlightedId) ? old.highlightedId : null,
         patternSelection: new Set([...old.patternSelection].filter((id) => ids.has(id))),
       });
@@ -2130,6 +2134,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         if (mode === 'border' && !bordersRef.current && row) {
           const width = Math.max(0, sizeRef.current.width - layoutRef.current.gutter - RIGHT_GUTTER_PX);
           bordersRef.current = placeBorders(row, viewRef.current, width);
+          onChangeRef.current?.();
           requestDraw();
         }
         const { highlightedId } = layoutRef.current;

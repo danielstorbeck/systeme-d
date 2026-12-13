@@ -1,3 +1,4 @@
+import type { Borders } from './borders';
 import type { PooledChain } from './chains';
 import type { Block, Lane, StoredLane } from './lanes';
 import { EMPTY_TEMPO, type TempoLane } from '../tempo';
@@ -5,7 +6,7 @@ import { INITIAL_RULERS, type RulerNode } from './rulers';
 import type { View } from './viewport';
 
 /**
- * A worksheet: one page of the project, with its own sub-rulers, rectangles, segment lines, BPM lane and view. The lanes are
+ * A worksheet: one page of the project, with its own sub-rulers, rectangles, segment lines, BPM lane, view and borders. The lanes are
  * the project's, shared by all worksheets; the segment lines are kept here by lane id.
  */
 export interface Worksheet {
@@ -19,6 +20,8 @@ export interface Worksheet {
   /** The lines of the BPM lane and the speeds set for its segments. */
   tempo: TempoLane;
   view: View;
+  /** The borders of border mode, if shown. */
+  borders?: Borders;
 }
 
 /** The lanes with the worksheet's segment lines, as the workspace shows them. */
