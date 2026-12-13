@@ -745,7 +745,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     /**
      * The segment lines in the part from segmentTop to top, the `borrowed` ones and the repeated ones after the last
      * line muted where no segment line is, with the length of each segment between them, and the line under the
-     * pointer, if any. The lengths are muted if there are only borrowed lines.
+     * pointer, if any. A length is muted unless both its lines are segment lines (mark 1 counting as one if there
+     * are any).
      */
     const drawSegmentPart = (
       lines: number[],
@@ -782,7 +783,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       // Each segment shows its length in main-ruler intervals, e.g. "3/8"; the first one starts at the lane's left border.
       ctx.save();
       ctx.font = SEGMENT_LABEL_FONT;
-      ctx.fillStyle = lines.length > 0 ? ink : muted;
+      const own = (x: number) => lines.some((line) => Math.abs(line - x) < SAME_LINE) || (lines.length > 0 && x === FIRST_MARK);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const bounds = [FIRST_MARK, ...[...lines, ...extra].sort((a, b) => a - b)];
@@ -792,6 +793,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         if (right <= left || right < 0 || left > rulerWidth) continue;
         const label = formatSegmentLength(bounds[i - 1], bounds[i]);
         if (ctx.measureText(label).width + 2 * SEGMENT_LABEL_PADDING_PX > right - left) continue;
+        ctx.fillStyle = own(bounds[i - 1]) && own(bounds[i]) ? ink : muted;
         ctx.fillText(label, (left + right) / 2, segmentTop + LANE_HEIGHT_PX / 2);
       }
       ctx.restore();
