@@ -6,8 +6,10 @@ You compose by drawing rectangles in lanes. Each rectangle is a sound with a sta
 
 Système D is made to be fast. Almost everything can be done from the keyboard, with modes that give the same keys different jobs: one mode to fill rectangles with pitches, chords and lyrics, another to resize them, another to copy and paste whole patterns. Once you know the keys, your hands never have to leave the keyboard, and the overview of the keys is always just "m h" away.
 
+Nothing you try is lost. One undo history covers every change, in every mode and every worksheet. The project is kept in the browser as you work, and starting over first saves a security copy. Changing or deleting a ruler moves nothing you have already placed with it. So you can try out ideas freely and go back when they don't work.
+
 It is also made for singing and for sketching. A rectangle can carry a lyric and its sounds written in X-SAMPA, so you can hear a vocal line rather than imagine it. Worksheets let you try out variations side by side, while the lanes and the tempo stay the same in all of them.
 
-When an idea is ready, you can take it elsewhere. Export a worksheet as a MIDI file for your sequencer, or as a LilyPond score to print and share with musicians. Système D does not try to replace those tools; it is the place where the idea takes shape before you get there.
+When an idea is ready, you can take it elsewhere. Export a worksheet as a MIDI file for your sequencer, or as a LilyPond score to print and share with musicians. The bars of the score come from the segment lines you set, so it shows the phrasing you mean rather than a fixed meter. Système D does not try to replace those tools; it is the place where the idea takes shape before you get there.
 
 The name comes from the French "système D", the art of making do: finding a clever, practical way to get something done with what you have at hand. That is what this application wants to be for composers.
