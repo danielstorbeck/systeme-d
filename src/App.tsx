@@ -181,7 +181,7 @@ export function App() {
     else if (command.action === 'goSheet') setPickerOpen(true);
     else if (command.action === 'deleteSheet') {
       if (worksheets.length <= 1) window.alert('The last worksheet cannot be deleted.');
-      else if (window.confirm(`Delete the worksheet "${sheetName}"? This cannot be undone.`)) workspace.deleteWorksheet();
+      else if (window.confirm(`Delete the worksheet "${sheetName}"? z undoes it.`)) workspace.deleteWorksheet();
     }
   };
 
@@ -226,6 +226,7 @@ export function App() {
         initialState={restored}
         onChange={scheduleAutosave}
         bpm={bpm}
+        onBpmChange={setBpm}
         loop={loop}
         mode={mode}
         segmentation={segmentation}
@@ -270,7 +271,7 @@ export function App() {
         onModeEnter={(mode) => workspaceRef.current?.enterMode(mode)}
         onModeLeave={(mode) => workspaceRef.current?.leaveMode(mode)}
         onCommand={(mode, command) => {
-          if (mode !== 'sheet') return workspaceRef.current?.runCommand(mode, command);
+          if (mode !== 'sheet' || command.action === 'undo' || command.action === 'redo') return workspaceRef.current?.runCommand(mode, command);
           worksheetCommand(command);
           return undefined;
         }}

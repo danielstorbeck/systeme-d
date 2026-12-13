@@ -1,7 +1,8 @@
 import { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { chainGrid, chainOf, findChain, mergeChain, pruneChains, type PooledChain, type RulerChain } from './chains';
 import { drawBlock, drawLane, drawMainRuler, drawSubRuler } from './drawRuler';
-import { emptyState, nextIds, type WorkspaceState } from '../project';
+import { record, redo, settle, startHistory, undo, type History, type Step } from '../history';
+import { emptyState, nextIds, workKey, type WorkspaceState } from '../project';
 import type { Key } from '../keys';
 import { DEFAULT_DRUM_PITCH, stepDrum } from '../drums';
 import { DEFAULT_PITCH, noteName } from '../pitch';
@@ -64,7 +65,7 @@ import {
 } from './layout';
 import { addSegmentLine, formatSegmentLength, lineAt, removeSegmentLine, segmentLineAt, snapToSelectedMarks } from './segments';
 import { RatioLabel } from './RatioLabel';
-import { laneAfterRemoval, removeLane, restoreLane, type LaneRemoval, type LaneWork } from './laneRemoval';
+import { laneAfterRemoval, removeLane, type LaneWork } from './laneRemoval';
 import {
   copyName,
   copyWorksheet,
@@ -75,7 +76,7 @@ import {
   withSegments,
   type Worksheet,
 } from './worksheets';
-import { moveRuler, neighbourRuler, removeRulerTree, restoreRulerTree, rulerAfterRemoval, type RulerRemoval } from './rulerTree';
+import { moveRuler, neighbourRuler, removeRulerTree, rulerAfterRemoval } from './rulerTree';
 import type { Command, Mode } from '../modes';
 import { moveBorder, placeBorders, type Borders } from './borders';
 import {
@@ -106,7 +107,7 @@ import {
   type PatternCursor,
 } from './pattern';
 import { VolumeLabel } from './VolumeLabel';
-import { addSubRuler, isBinaryRuler, MAIN_RULER_ID, orderRulers, selectRuler, setRatio, shiftRuler } from './rulers';
+import { addSubRuler, isBinaryRuler, MAIN_RULER_ID, orderRulers, selectRuler, setRatio, shiftRuler, withSelection } from './rulers';
 import { useBlockDrawing } from './useBlockDrawing';
 import { useBranchDrag } from './useBranchDrag';
 import { usePanZoom } from './usePanZoom';
@@ -204,6 +205,8 @@ interface RulerWorkspaceProps {
   placement?: Placement;
   /** Called with the worksheets, in order, and the current one's id whenever they change. */
   onWorksheetsChange?: (worksheets: WorksheetEntry[], currentId: number) => void;
+  /** Called when undo or redo changes the project's BPM. */
+  onBpmChange?: (bpm: number) => void;
 }
 
 /** A worksheet as listed: its id and name. */
@@ -214,8 +217,7 @@ export interface WorksheetEntry {
 
 /**
  * A worksheet with what the workspace keeps of it while another one is shown: the highlight, the borders, the
- * playhead, pattern mode's choice and the undo histories of the commands that work on it. The paste cursors, next
- * mode's green line and the histories that only last for one visit to a mode are not kept.
+ * playhead and pattern mode's choice. The paste cursors and next mode's green line are not kept.
  */
 interface SheetSession {
   sheet: Worksheet;
@@ -223,12 +225,6 @@ interface SheetSession {
   borders: Borders | null;
   playhead: number | null;
   patternSelection: Set<number>;
-  rulerUndo: RulerRemoval[];
-  rulerRedo: RulerRemoval[];
-  deletionUndo: BlockDeletion[];
-  deletionRedo: BlockDeletion[];
-  pasteUndo: number[];
-  pasteRedo: BlockDeletion[];
 }
 
 const freshSession = (sheet: Worksheet, borders: Borders | null = null): SheetSession => ({
@@ -237,12 +233,6 @@ const freshSession = (sheet: Worksheet, borders: Borders | null = null): SheetSe
   borders,
   playhead: null,
   patternSelection: new Set(),
-  rulerUndo: [],
-  rulerRedo: [],
-  deletionUndo: [],
-  deletionRedo: [],
-  pasteUndo: [],
-  pasteRedo: [],
 });
 
 /** On first load the view is scaled so that this many marks fill the width. */
@@ -251,57 +241,32 @@ const INITIAL_MARK_COUNT = 10;
 const SELECTED_LINE_WIDTH = 2;
 /** The borders of border mode. */
 const BORDER_LINE_WIDTH = 2;
-/** A deleted block, and the pooled chains that left the pool with it, those no other block referred to. */
-interface BlockDeletion {
-  block: Block;
-  chains: PooledChain[];
-}
-
 /**
  * Where next mode's green line is: at the right end of a block, or at x on a lane after an empty space, on a line of
  * the ruler the chain describes, which the start of a rectangle put there lies on.
  */
 type NextAnchor = { blockId: number } | { laneId: number; x: number; chain: RulerChain };
-/**
- * A space or rectangle put in next mode: where the green line was before and after, and what was highlighted
- * before; for a rectangle its id, and once undone the rectangle as it was taken out.
- */
-interface NextStep {
-  before: NextAnchor;
-  after: NextAnchor;
-  highlightedBefore: number | null;
-  blockId?: number;
-  deletion?: BlockDeletion;
-}
 
 /**
- * A pattern pasted in pattern mode: where the paste cursor was before and after, the ids of the blocks put, and once
- * undone the blocks as they were taken out, with the chains that left the pool with them. An overwriting paste also
- * keeps the blocks it deleted, with their chains, while it is done.
+ * What was on screen when a change began, which undo and redo put back with the work: the highlight, the selected
+ * lane, pattern mode's choice, and where next mode's green line and the paste cursors were, if they are shown.
  */
-interface PatternPaste {
-  before: PasteCursor;
-  after: PasteCursor;
-  blockIds: number[];
-  removed?: RemovedBlocks;
-  /** Whether it overwrote, so that a redo deletes the blocks in the way again. */
-  overwrites: boolean;
-  overwritten?: RemovedBlocks;
+interface Screen {
+  highlightedId: number | null;
+  selectedLaneId: number | null;
+  patternSelection: Set<number>;
+  next: NextAnchor | null;
+  pasteCursor: { laneId: number; x: number } | null;
+  patternPaste: PasteCursor | null;
 }
 
-interface RemovedBlocks {
-  blocks: Block[];
-  chains: PooledChain[];
+/** The work as the undo history keeps it: what is saved of the workspace, with the project's BPM. */
+interface Work {
+  state: WorkspaceState;
+  bpm: number;
 }
 
-/** A step of pattern mode's choice for z and y: the choice to go back (or forward) to, and the blocks cut with x. */
-interface PatternStep {
-  selection: Set<number>;
-  cut?: RemovedBlocks;
-}
-
-/** Whether two blocks on the same lane overlap by more than rounding. */
-const blocksOverlap = (a: Block, b: Block) => a.laneId === b.laneId && a.start < b.end - 1e-9 && a.end > b.start + 1e-9;
+const keyOfWork = (work: Work) => workKey(work.state, work.bpm);
 
 /** Pattern mode's kinds of paste cursor, shown with p, i, o and t. */
 type PasteKind = 'whole' | 'integrate' | 'overwrite' | 'trim';
@@ -363,6 +328,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     bpmLane = false,
     placement = 'exact',
     onWorksheetsChange,
+    onBpmChange,
   },
   ref,
 ) {
@@ -490,12 +456,6 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   const patternRef = useRef<{ cursor: PatternCursor | null; selection: Set<number> }>({ cursor: null, selection: new Set() });
   /** The pattern copied with c; it stays until another one is copied. */
   const copiedPatternRef = useRef<Pattern | null>(null);
-  /**
-   * The choices before each change of the current visit to pattern mode, for z and y. A step of x also holds the
-   * rectangles it cut: undoing it puts them back, redoing it takes them out again.
-   */
-  const patternUndoStackRef = useRef<PatternStep[]>([]);
-  const patternRedoStackRef = useRef<PatternStep[]>([]);
   /** Until this time (performance.now()), the rectangles just copied flash. */
   const patternFlashUntilRef = useRef(0);
   /**
@@ -523,9 +483,6 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
    * the pattern's rectangles whose own places are empty; with o it overwrites, deleting the rectangles in their way.
    */
   const patternPasteKindRef = useRef<PasteKind>('whole');
-  /** The pastes of the current visit to pattern mode, for z and y while the paste cursor is shown. */
-  const patternPasteUndoStackRef = useRef<PatternPaste[]>([]);
-  const patternPasteRedoStackRef = useRef<PatternPaste[]>([]);
   /**
    * The lanes under the paste cursor, whether the space there is empty, and the rectangles it would put, each with
    * whether its own place is empty, those of them pasting puts, the blocks overwriting would delete, and the blocks
@@ -612,9 +569,30 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
 
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  // Every change of the work goes into the undo history, then to autosave.
   useEffect(() => {
+    const work: Work = {
+      state: {
+        lanes: storedLanes(lanes),
+        lanesCreated: lanesCreatedRef.current,
+        worksheets: allSheets(),
+        currentWorksheetId: currentSheetIdRef.current,
+      },
+      bpm,
+    };
+    const key = keyOfWork(work);
+    const history = historyRef.current;
+    if (!history) {
+      historyRef.current = startHistory(work, key);
+    } else if (restoringRef.current) {
+      historyRef.current = settle(history, work, key);
+    } else {
+      const input = inputRef.current;
+      historyRef.current = record(history, work, key, screenBeforeRef.current ?? currentScreen(), stepInputRef.current === input);
+      if (key !== history.presentKey) stepInputRef.current = input;
+    }
     onChangeRef.current?.();
-  }, [rulers, lanes, blocks, chains, tempo, sheetList, currentSheetId]);
+  }, [rulers, lanes, blocks, chains, tempo, sheetList, currentSheetId, bpm]);
 
   const onWorksheetsChangeRef = useRef(onWorksheetsChange);
   onWorksheetsChangeRef.current = onWorksheetsChange;
@@ -1090,21 +1068,18 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   // The BPM lane shows the speeds, the default among them.
   useEffect(() => requestDraw(), [tempo, bpm, tempoEdit, requestDraw]);
 
-  // Lane and ruler removals, block deletions and pastes can be undone and redone, each in their own mode (pastes
-  // while the paste cursor is shown, deletions while it is hidden); resizes can be undone while in extension mode.
-  // Nothing else is recorded.
-  const undoStackRef = useRef<LaneRemoval[]>([]);
-  const redoStackRef = useRef<LaneRemoval[]>([]);
-  const rulerUndoStackRef = useRef<RulerRemoval[]>([]);
-  const rulerRedoStackRef = useRef<RulerRemoval[]>([]);
-  /** The edges of each block before each resize of the current visit to extension mode, last one last. */
-  const extensionUndoStackRef = useRef<(Pick<Block, 'id' | 'start' | 'end'> & { startChain: PooledChain; endChain: PooledChain })[]>([]);
-  /** Deleted blocks, each with the pooled chain that left the pool with it, if it was the chain's last block. */
-  const deletionUndoStackRef = useRef<BlockDeletion[]>([]);
-  const deletionRedoStackRef = useRef<BlockDeletion[]>([]);
-  /** The ids of pasted blocks; undoing a paste takes the block out again, to be put back by redo. */
-  const pasteUndoStackRef = useRef<number[]>([]);
-  const pasteRedoStackRef = useRef<BlockDeletion[]>([]);
+  // The undo history of the whole project (see history.ts), recorded whenever the work changes (see below). A step is
+  // what one key press, one press of the pointer or one visit to a text field changes.
+  // It starts with the work as first recorded, and again when other work is loaded.
+  const historyRef = useRef<History<Work, Screen> | null>(null);
+  /** Counts the user's inputs: key presses, presses of the pointer, and entering and leaving text fields. */
+  const inputRef = useRef(0);
+  /** The input during which the last step was recorded; later changes during it belong to that step. */
+  const stepInputRef = useRef(-1);
+  /** What was on screen when the current input began. */
+  const screenBeforeRef = useRef<Screen | null>(null);
+  /** After undo, redo or loading, changes are taken as they are, without becoming steps, until the next input. */
+  const restoringRef = useRef(false);
   /** A sub-ruler derived from the keyboard, whose ratio label takes the focus when it appears. */
   const [focusRatioId, setFocusRatioId] = useState<number | null>(null);
 
@@ -1142,12 +1117,6 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       borders: bordersRef.current,
       playhead: playheadRef.current,
       patternSelection: patternRef.current.selection,
-      rulerUndo: rulerUndoStackRef.current,
-      rulerRedo: rulerRedoStackRef.current,
-      deletionUndo: deletionUndoStackRef.current,
-      deletionRedo: deletionRedoStackRef.current,
-      pasteUndo: pasteUndoStackRef.current,
-      pasteRedo: pasteRedoStackRef.current,
     });
   };
 
@@ -1177,24 +1146,11 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     bordersRef.current = session.borders;
     playheadRef.current = session.playhead;
     patternRef.current = { cursor: null, selection: session.patternSelection };
-    rulerUndoStackRef.current = session.rulerUndo;
-    rulerRedoStackRef.current = session.rulerRedo;
-    deletionUndoStackRef.current = session.deletionUndo;
-    deletionRedoStackRef.current = session.deletionRedo;
-    pasteUndoStackRef.current = session.pasteUndo;
-    pasteRedoStackRef.current = session.pasteRedo;
     // What only lasts while in a mode starts afresh.
     setFocusRatioId(null);
-    extensionUndoStackRef.current = [];
     pasteCursorRef.current = null;
     nextRef.current = null;
-    nextUndoStackRef.current = [];
-    nextRedoStackRef.current = [];
-    patternUndoStackRef.current = [];
-    patternRedoStackRef.current = [];
     patternPasteRef.current = null;
-    patternPasteUndoStackRef.current = [];
-    patternPasteRedoStackRef.current = [];
     requestDraw();
   };
 
@@ -1265,15 +1221,13 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     updateChains(current.sheet.chains);
     setHighlightedId(current.highlightedId);
   };
-  /** Removes a lane in all worksheets, recording the removal for undo; returns false if there is no such lane. */
-  const removeLaneById = (id: number): boolean => {
+  /** Removes a lane in all worksheets. */
+  const removeLaneById = (id: number) => {
     const result = removeLane(currentLaneWork(), id);
-    if (!result) return false;
+    if (!result) return;
     const { work, removal } = result;
     applyLaneWork(work);
     setSelectedLaneId(laneAfterRemoval(work.lanes, removal.index));
-    undoStackRef.current.push(removal);
-    return true;
   };
 
   const addNewLane = () => {
@@ -1295,41 +1249,21 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         if (id !== null) setLanes((current) => moveLane(current, id, command.offset));
         return;
       case 'remove':
-        if (id !== null && removeLaneById(id)) redoStackRef.current = [];
+        if (id !== null) removeLaneById(id);
         return;
-      case 'undo': {
-        const removal = undoStackRef.current.pop();
-        if (!removal) return;
-        applyLaneWork(restoreLane(currentLaneWork(), removal));
-        setSelectedLaneId(removal.lane.id);
-        redoStackRef.current.push(removal);
-        return;
-      }
-      case 'redo': {
-        const removal = redoStackRef.current.pop();
-        if (removal) removeLaneById(removal.lane.id);
-        return;
-      }
     }
   };
 
   /**
-   * Removes a sub-ruler tree, recording the removal for undo; returns false if there is no such ruler. If the selected
-   * ruler goes with it, the one that moves up into its place is selected, else the one above.
+   * Removes a sub-ruler tree. If the selected ruler goes with it, the one that moves up into its place is selected,
+   * else the one above.
    */
-  const removeRulerById = (id: number): boolean => {
+  const removeRulerById = (id: number) => {
     const result = removeRulerTree(latestRef.current.rulers, id);
-    if (!result) return false;
+    if (!result) return;
     const selectedGone = result.removal.nodes.some((node) => node.selected);
     const next = selectedGone ? rulerAfterRemoval(result.rulers, result.removal) : null;
     setRulers(next === null ? result.rulers : selectRuler(result.rulers, next));
-    rulerUndoStackRef.current.push(result.removal);
-    return true;
-  };
-
-  /** Removes a sub-ruler tree as a new action, which can be undone and makes what was undone before final. */
-  const removeRulerAction = (id: number) => {
-    if (removeRulerById(id)) rulerRedoStackRef.current = [];
   };
 
   /** The selected ruler's marks. */
@@ -1436,7 +1370,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   };
 
   /**
-   * Copies, shows the paste cursor and pastes; undoes or redoes block deletions; or moves the highlight to the
+   * Copies, shows the paste cursor and pastes; or moves the highlight to the
    * neighbouring block, scrolling it into view if it starts outside it. With nothing highlighted, the highlight
    * goes to the block in view nearest the middle of the view instead. While the paste cursor is shown, it moves
    * instead of the highlight.
@@ -1473,38 +1407,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       if (!place?.free) return;
       const { placed } = place;
       const content = { pitch: placed.pitch, text: placed.text, lyric: placed.lyric, chord: [...placed.chord] };
-      pasteUndoStackRef.current.push(addBlock(place.laneRow.lane.id, place.span, placed.startChain, placed.endChain, content));
-      pasteRedoStackRef.current = [];
-      return;
-    }
-    // While the paste cursor is shown, z and y undo and redo pastes; pasted blocks deleted since are skipped.
-    if (command.action === 'undo' && pasteCursorRef.current) {
-      let id;
-      let removal;
-      while ((id = pasteUndoStackRef.current.pop()) !== undefined && !(removal = removeBlock(id)));
-      if (removal) pasteRedoStackRef.current.push(removal);
-      return;
-    }
-    if (command.action === 'redo' && pasteCursorRef.current) {
-      let removal;
-      while ((removal = pasteRedoStackRef.current.pop()) && !canRestore(removal));
-      if (!removal) return;
-      restoreBlock(removal);
-      pasteUndoStackRef.current.push(removal.block.id);
-      return;
-    }
-    if (command.action === 'undo') {
-      let deletion;
-      while ((deletion = deletionUndoStackRef.current.pop()) && !canRestore(deletion));
-      if (!deletion) return;
-      restoreBlock(deletion);
-      setHighlightedId(deletion.block.id);
-      deletionRedoStackRef.current.push(deletion);
-      return;
-    }
-    if (command.action === 'redo') {
-      let deletion;
-      while ((deletion = deletionRedoStackRef.current.pop()) && !deleteBlock(deletion.block.id));
+      addBlock(place.laneRow.lane.id, place.span, placed.startChain, placed.endChain, content);
       return;
     }
     if (command.action !== 'highlight') return;
@@ -1550,23 +1453,6 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     if (command.action === 'silence') stopAudition();
   };
 
-  /** Next mode's spaces and rectangles, for z and y; forgotten when next mode is left. */
-  const nextUndoStackRef = useRef<NextStep[]>([]);
-  const nextRedoStackRef = useRef<NextStep[]>([]);
-
-  /** Scrolls next mode's green line into view after undo or redo moved it. */
-  const showNextLine = () => {
-    const anchor = nextRef.current?.anchor;
-    if (!anchor) return;
-    // A block put back by redo isn't in the layout yet, so its end is found among the steps' deletions.
-    const x =
-      'x' in anchor
-        ? anchor.x
-        : (layoutRef.current.blocks.find((b) => b.id === anchor.blockId) ??
-            nextUndoStackRef.current.find((s) => s.deletion?.block.id === anchor.blockId)?.deletion?.block)?.end;
-    if (x !== undefined) scrollIntoView(x);
-  };
-
   /** Starts next mode's green line at the right end of a block, dropping any length typed. */
   const startNext = (blockId: number) => {
     nextRef.current = { anchor: { blockId }, digits: '', editing: false };
@@ -1606,8 +1492,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       const place = nextCursor();
       if (!place?.free) return undefined;
       const laneId = place.laneRow.lane.id;
-      const { blocks, highlightedId } = layoutRef.current;
-      const step: NextStep = { before: next.anchor, after: next.anchor, highlightedBefore: highlightedId };
+      const { blocks } = layoutRef.current;
+      let blockId: number | undefined;
       next.digits = '';
       if (command.action === 'space') {
         next.anchor = { laneId, x: place.span.end, chain: place.chain };
@@ -1618,42 +1504,16 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         const id = addBlock(laneId, place.span, place.startChain, place.chain, content);
         next.anchor = { blockId: id };
         next.editing = true;
-        step.blockId = id;
+        blockId = id;
         setHighlightedId(id);
       }
-      step.after = next.anchor;
-      nextUndoStackRef.current.push(step);
-      nextRedoStackRef.current = [];
       // What was just put stays in view, from its start on.
       const end = toScreen(viewRef.current, place.span.end);
       if (end < 0 || end > sizeRef.current.width - layoutRef.current.gutter - RIGHT_GUTTER_PX) {
         viewRef.current = scrollToMark(viewRef.current, place.span.start);
       }
       requestDraw();
-      return step.blockId;
-    } else if (command.action === 'undo') {
-      // A rectangle is taken out again, as it is now (e.g. with the pitch it was given), for redo to put back.
-      const step = nextUndoStackRef.current.pop();
-      if (!step) return undefined;
-      if (step.blockId !== undefined) step.deletion = removeBlock(step.blockId);
-      next.anchor = step.before;
-      next.digits = '';
-      if (step.blockId !== undefined) setHighlightedId(step.highlightedBefore);
-      nextRedoStackRef.current.push(step);
-      showNextLine();
-    } else if (command.action === 'redo') {
-      // A rectangle comes back only if its lane is still there and its place still free.
-      const step = nextRedoStackRef.current.pop();
-      if (!step) return undefined;
-      if (step.deletion) {
-        if (!canRestore(step.deletion)) return undefined;
-        restoreBlock(step.deletion);
-        setHighlightedId(step.deletion.block.id);
-      }
-      next.anchor = step.after;
-      next.digits = '';
-      nextUndoStackRef.current.push(step);
-      showNextLine();
+      return blockId;
     } else {
       return undefined;
     }
@@ -1688,8 +1548,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
    * deletes the rectangles in the way of the pattern's, and t the trimming one, which cuts just the places of the
    * pattern's rectangles out of those in their way; while one is shown,
    * h and l move it to the previous or next mark of the selected ruler, j and k
-   * a lane down or up, v pastes the pattern if the space under it is empty and moves it on by the pattern's width,
-   * and z and y undo and redo pastes. Returns whether the command was one of these.
+   * a lane down or up, v pastes the pattern if the space under it is empty and moves it on by the pattern's width.
+   * Returns whether the command was one of these.
    */
   const patternPasteCommand = (command: Command, laneIds: number[], rightBorder: number): boolean => {
     const pattern = copiedPatternRef.current;
@@ -1715,8 +1575,6 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       return true;
     }
     if (!cursor || !pattern) return command.action === 'paste';
-    const undoStack = patternPasteUndoStackRef.current;
-    const redoStack = patternPasteRedoStackRef.current;
     const moveTo = (next: PasteCursor) => {
       patternPasteRef.current = next;
       const box = pasteBox(pattern, placementContext(), next.x);
@@ -1750,68 +1608,21 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
           })),
         );
         const inWay = [...place.overwritten, ...place.trimmed.map(({ block }) => block)];
-        const overwritten = inWay.length > 0 ? removeBlocks(inWay.map((b) => b.id)) : undefined;
-        const pieceIds = pieces.map(({ block, span, startChain, endChain }) =>
-          addBlock(block.laneId, span, startChain, endChain, { pitch: block.pitch, text: block.text, lyric: block.lyric, chord: [...block.chord] }),
-        );
+        if (inWay.length > 0) removeBlocks(inWay.map((b) => b.id));
+        for (const { block, span, startChain, endChain } of pieces) {
+          addBlock(block.laneId, span, startChain, endChain, { pitch: block.pitch, text: block.text, lyric: block.lyric, chord: [...block.chord] });
+        }
         // Each block gets its own copy of the pattern's chord and chain, so that the pattern stays as it is. While
         // integrating, only the rectangles whose places are empty are put.
-        const blockIds = place.put.map((r) =>
+        for (const r of place.put) {
           addBlock(r.laneId, { start: r.start, end: r.end }, r.startChain, r.endChain, {
             pitch: r.pitch,
             text: r.text,
             lyric: r.lyric,
             chord: [...r.chord],
-          }),
-        );
-        const after = { ...cursor, x: cursorAfter(pattern, placementContext(), cursor.x) };
-        undoStack.push({
-          before: cursor,
-          after,
-          blockIds: [...blockIds, ...pieceIds],
-          overwrites: place.kind === 'overwrite' || place.kind === 'trim',
-          overwritten,
-        });
-        patternPasteRedoStackRef.current = [];
-        moveTo(after);
-        return true;
-      }
-      case 'undo': {
-        // Pastes whose blocks have all been deleted since are skipped. The blocks an overwriting paste deleted come
-        // back, those whose places are still empty once the pasted blocks are gone.
-        let paste;
-        let back: Block[] = [];
-        let removed;
-        while ((paste = undoStack.pop())) {
-          const ids = paste.blockIds;
-          back = paste.overwritten?.blocks.filter((block) => canRestoreBesides(block, ids)) ?? [];
-          if ((removed = removeBlocks(ids))) break;
+          });
         }
-        if (!paste || !removed) return true;
-        if (back.length > 0) restoreBlocks({ blocks: back, chains: chainsOf(back, paste.overwritten!.chains, removed.chains) });
-        paste.removed = removed;
-        paste.overwritten = undefined;
-        redoStack.push(paste);
-        moveTo(paste.before);
-        return true;
-      }
-      case 'redo': {
-        // A paste only comes back if its lanes are still there and its place still empty, apart from the blocks an
-        // overwriting paste deletes again.
-        const paste = redoStack[redoStack.length - 1];
-        if (!paste?.removed) return true;
-        const { removed } = paste;
-        const again = paste.overwrites
-          ? latestRef.current.blocks.filter((b) => removed.blocks.some((block) => blocksOverlap(b, block))).map((b) => b.id)
-          : [];
-        if (!removed.blocks.every((block) => canRestoreBesides(block, again))) return true;
-        redoStack.pop();
-        const overwritten = again.length > 0 ? removeBlocks(again) : undefined;
-        restoreBlocks({ blocks: removed.blocks, chains: chainsOf(removed.blocks, removed.chains, overwritten?.chains ?? []) });
-        paste.removed = undefined;
-        paste.overwritten = overwritten;
-        undoStack.push(paste);
-        moveTo(paste.after);
+        moveTo({ ...cursor, x: cursorAfter(pattern, placementContext(), cursor.x) });
         return true;
       }
     }
@@ -1821,7 +1632,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   /**
    * Pattern mode: h, j, k and l move the select cursor; a, s and d choose or unchoose all rectangles between the
    * borders, those on the cursor's lane, or the one under the cursor; c copies the chosen ones as a pattern, and x
-   * copies and deletes them; z and y undo and redo changes of the choice and cuts.
+   * copies and deletes them.
    */
   const patternCommand = (command: Command) => {
     const { laneIds, range, candidates, cursor } = patternChoice();
@@ -1846,25 +1657,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       const current = new Set(candidates.filter((b) => state.selection.has(b.id)).map((b) => b.id));
       const next = toggleGroup(current, ids);
       if (next.size === state.selection.size && [...next].every((id) => state.selection.has(id))) return;
-      patternUndoStackRef.current.push({ selection: state.selection });
-      patternRedoStackRef.current = [];
       state.selection = next;
-    } else if (command.action === 'undo') {
-      // Undoing a cut puts the rectangles back whose places are still empty.
-      const step = patternUndoStackRef.current.pop();
-      if (!step) return;
-      if (step.cut) {
-        const back = step.cut.blocks.filter((block) => canRestoreBesides(block, []));
-        if (back.length > 0) restoreBlocks({ blocks: back, chains: chainsOf(back, step.cut.chains) });
-      }
-      patternRedoStackRef.current.push({ selection: state.selection, cut: step.cut });
-      state.selection = step.selection;
-    } else if (command.action === 'redo') {
-      const step = patternRedoStackRef.current.pop();
-      if (!step) return;
-      const cut = step.cut && removeBlocks(step.cut.blocks.map((b) => b.id));
-      patternUndoStackRef.current.push({ selection: state.selection, cut });
-      state.selection = step.selection;
     } else if (command.action === 'copy' || command.action === 'cut') {
       const pattern = range && copyPattern(candidates, state.selection, laneIds, chainsRef.current, range);
       if (!pattern) return;
@@ -1879,9 +1672,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       }
       if (command.action === 'cut') {
         // The chosen rectangles go, and with them the choice.
-        const cut = removeBlocks(candidates.filter((b) => state.selection.has(b.id)).map((b) => b.id));
-        patternUndoStackRef.current.push({ selection: state.selection, cut });
-        patternRedoStackRef.current = [];
+        removeBlocks(candidates.filter((b) => state.selection.has(b.id)).map((b) => b.id));
         state.selection = new Set();
       } else {
         patternFlashUntilRef.current = performance.now() + PATTERN_COPY_FLASH_MS;
@@ -1896,31 +1687,12 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   /** Moves an edge of the highlighted block along the marks of the selected ruler, onto which it then belongs. */
   const extensionCommand = (command: Command) => {
     const { blocks, highlightedId } = layoutRef.current;
-    if (command.action === 'undo') {
-      // Resizes of blocks deleted since then, or whose old edges a newly drawn block now covers, are skipped.
-      const fits = ({ id, start, end }: Pick<Block, 'id' | 'start' | 'end'>) => {
-        const block = blocks.find((b) => b.id === id);
-        return !!block && !blocks.some((b) => b.laneId === block.laneId && b.id !== id && b.start < end && b.end > start);
-      };
-      const stack = extensionUndoStackRef.current;
-      let previous;
-      while ((previous = stack.pop()) && !fits(previous));
-      if (!previous) return;
-      // The edges get their rulers back, which may have left the pool since.
-      const { id, start, end, startChain, endChain } = previous;
-      const missing = [startChain, endChain].filter((c, i, all) => all.indexOf(c) === i && !chainsRef.current.some((e) => e.id === c.id));
-      if (missing.length > 0) updateChains([...chainsRef.current, ...missing]);
-      setBlocks((current) => current.map((b) => (b.id === id ? { ...b, start, end, startChainId: startChain.id, endChainId: endChain.id } : b)));
-      return;
-    }
     const row = selectedRulerRow();
     if (command.action !== 'resize' || !row || highlightedId === null) return;
     const block = blocks.find((b) => b.id === highlightedId);
     const span = resizeBlock(blocks, highlightedId, row, command.side, command.offset);
     const chain = selectedChain();
     if (!block || !span || !chain) return;
-    const pooled = (id: number) => chainsRef.current.find((entry) => entry.id === id)!;
-    extensionUndoStackRef.current.push({ id: block.id, start: block.start, end: block.end, startChain: pooled(block.startChainId), endChain: pooled(block.endChainId) });
     // The moved edge now lies on a line of the selected ruler.
     const chainId = poolChain(chain);
     const edge = command.side === 'left' ? { startChainId: chainId } : { endChainId: chainId };
@@ -1940,20 +1712,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         if (id !== null) setRulers(moveRuler(rulers, id, command.offset));
         return;
       case 'remove':
-        if (id !== null) removeRulerAction(id);
+        if (id !== null) removeRulerById(id);
         return;
-      case 'undo': {
-        const removal = rulerUndoStackRef.current.pop();
-        if (!removal) return;
-        setRulers(restoreRulerTree(rulers, removal));
-        rulerRedoStackRef.current.push(removal);
-        return;
-      }
-      case 'redo': {
-        const removal = rulerRedoStackRef.current.pop();
-        if (removal) removeRulerById(removal.nodes[0].id);
-        return;
-      }
       case 'derive': {
         const child = nextIdRef.current++;
         setRulers(selectRuler(addSubRuler(rulers, id ?? MAIN_RULER_ID, child), child));
@@ -1963,98 +1723,23 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     }
   };
 
-  /** Takes a block out, returning it for putting back; chains no block refers to any more leave the pool. */
-  const removeBlock = useCallback(
-    (id: number): BlockDeletion | undefined => {
-      const { blocks } = layoutRef.current;
-      const block = blocks.find((b) => b.id === id);
-      if (!block) return undefined;
-      const remaining = blocks.filter((b) => b.id !== id);
-      const pool = pruneChains(chainsRef.current, remaining);
-      const chains = chainsRef.current.filter((entry) => !pool.includes(entry));
+  /** Takes blocks out; chains no block refers to any more leave the pool. */
+  const removeBlocks = useCallback(
+    (ids: number[]) => {
+      const { blocks } = latestRef.current;
+      const remaining = blocks.filter((b) => !ids.includes(b.id));
+      if (remaining.length === blocks.length) return;
       setBlocks(remaining);
-      updateChains(pool);
-      setHighlightedId((highlighted) => (highlighted === id ? null : highlighted));
-      return { block, chains };
+      updateChains(pruneChains(chainsRef.current, remaining));
+      setHighlightedId((highlighted) => (highlighted !== null && ids.includes(highlighted) ? null : highlighted));
     },
     [updateChains],
   );
 
-  /**
-   * Takes several blocks out at once, returning those there were for putting back, with the chains that left the
-   * pool with them; undefined if none of them was there.
-   */
-  const removeBlocks = (ids: number[]) => {
-    const { blocks } = latestRef.current;
-    const taken = blocks.filter((b) => ids.includes(b.id));
-    if (taken.length === 0) return undefined;
-    const remaining = blocks.filter((b) => !ids.includes(b.id));
-    const pool = pruneChains(chainsRef.current, remaining);
-    const chains = chainsRef.current.filter((entry) => !pool.includes(entry));
-    setBlocks(remaining);
-    updateChains(pool);
-    setHighlightedId((highlighted) => (highlighted !== null && ids.includes(highlighted) ? null : highlighted));
-    return { blocks: taken, chains };
-  };
-
-  /** Puts blocks taken out with removeBlocks back, with their chains. */
-  const restoreBlocks = ({ blocks, chains }: { blocks: Block[]; chains: PooledChain[] }) => {
-    setBlocks((current) => [...current, ...blocks]);
-    const missing = chains.filter((chain) => !chainsRef.current.some((entry) => entry.id === chain.id));
-    if (missing.length > 0) updateChains([...chainsRef.current, ...missing]);
-  };
-
-  /** Deletes a block, recording it for undo. */
-  const deleteBlock = useCallback(
-    (id: number): boolean => {
-      const deletion = removeBlock(id);
-      if (deletion) deletionUndoStackRef.current.push(deletion);
-      return !!deletion;
-    },
-    [removeBlock],
-  );
-
-  /** Whether a block taken out can come back: its lane is still there and no block has taken its place. */
-  const canRestore = ({ block }: BlockDeletion) => {
-    const { lanes, blocks } = latestRef.current;
-    return (
-      lanes.some((lane) => lane.id === block.laneId) &&
-      !blocks.some((b) => b.id === block.id || (b.laneId === block.laneId && b.start < block.end && b.end > block.start))
-    );
-  };
-
-  /**
-   * Whether a block taken out can come back once the blocks with the given ids are gone: its lane is still there and
-   * no other block has taken its place.
-   */
-  const canRestoreBesides = (block: Block, ignoredIds: number[]) => {
-    const { lanes, blocks } = latestRef.current;
-    return (
-      lanes.some((lane) => lane.id === block.laneId) &&
-      !blocks.some((b) => !ignoredIds.includes(b.id) && (b.id === block.id || blocksOverlap(b, block)))
-    );
-  };
-
-  /**
-   * The chains blocks coming back refer to, from the given sets of chains that left the pool: a chain shared by a
-   * deleted block and a pasted one leaves the pool with whichever goes last.
-   */
-  const chainsOf = (blocks: Block[], ...sets: PooledChain[][]) => {
-    const ids = new Set(blocks.flatMap((b) => [b.startChainId, b.endChainId]));
-    return sets.flat().filter((chain, i, all) => ids.has(chain.id) && all.findIndex((c) => c.id === chain.id) === i);
-  };
-
-  /** Puts a block taken out back, with the chains that left the pool with it. */
-  const restoreBlock = ({ block, chains }: BlockDeletion) => {
-    setBlocks((current) => [...current, block]);
-    const missing = chains.filter((chain) => !chainsRef.current.some((entry) => entry.id === chain.id));
-    if (missing.length > 0) updateChains([...chainsRef.current, ...missing]);
-  };
-
   const deleteHighlightedBlock = useCallback(() => {
     const { highlightedId } = layoutRef.current;
-    if (highlightedId !== null && deleteBlock(highlightedId)) deletionRedoStackRef.current = [];
-  }, [deleteBlock]);
+    if (highlightedId !== null) removeBlocks([highlightedId]);
+  }, [removeBlocks]);
 
   /**
    * Brings back the rulers the highlighted block's edges lie on, reusing whatever part of their chains still exists,
@@ -2276,6 +1961,142 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       }),
   });
 
+  /** What is on screen now, for the undo history. */
+  const currentScreen = (): Screen => ({
+    highlightedId: layoutRef.current.highlightedId,
+    selectedLaneId: selectedLaneIdRef.current,
+    patternSelection: patternRef.current.selection,
+    next: nextRef.current?.anchor ?? null,
+    pasteCursor: pasteCursorRef.current,
+    patternPaste: patternPasteRef.current,
+  });
+
+  // Each input of the user starts a new step of the undo history; typing in a text field is one step until it is left.
+  useEffect(() => {
+    const textField = (target: EventTarget | null) =>
+      target instanceof Element
+        ? target.closest('textarea, [contenteditable="true"], input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="button"])')
+        : null;
+    const begin = () => {
+      inputRef.current++;
+      screenBeforeRef.current = currentScreen();
+      restoringRef.current = false;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Control' || e.key === 'Shift' || e.key === 'Alt' || e.key === 'Meta') return;
+      const field = textField(e.target);
+      // In a number field, letters are commands, not text.
+      const numeric = field?.matches('[inputmode="numeric"], [inputmode="decimal"]') && /^[a-z]$/i.test(e.key);
+      if (!field || numeric) begin();
+    };
+    const onFocus = (e: FocusEvent) => {
+      if (textField(e.target)) begin();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('pointerdown', begin, true);
+    window.addEventListener('focusin', onFocus, true);
+    window.addEventListener('focusout', onFocus, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('pointerdown', begin, true);
+      window.removeEventListener('focusin', onFocus, true);
+      window.removeEventListener('focusout', onFocus, true);
+    };
+    // currentScreen only reads refs, so the listeners stay the same.
+  }, []);
+
+  const onBpmChangeRef = useRef(onBpmChange);
+  onBpmChangeRef.current = onBpmChange;
+
+  /**
+   * Puts the work of a step of the undo history back, with what was on screen then, and shows the worksheet it was
+   * current in. The views and which ruler is selected stay as they are; what the step's screen refers to that is no
+   * longer there is let go.
+   */
+  const restoreWork = ({ doc, ui }: Step<Work, Screen>) => {
+    const { state } = doc;
+    restoringRef.current = true;
+    if (doc.bpm !== bpmRef.current) onBpmChangeRef.current?.(doc.bpm);
+    flushSheet();
+    const previous = sessionsRef.current;
+    const sessions = new Map<number, SheetSession>();
+    for (const sheet of state.worksheets) {
+      const old = previous.get(sheet.id);
+      if (!old) {
+        sessions.set(sheet.id, freshSession(sheet));
+        continue;
+      }
+      const selected = old.sheet.rulers.find((r) => r.selected)?.id;
+      const ids = new Set(sheet.blocks.map((b) => b.id));
+      sessions.set(sheet.id, {
+        ...old,
+        sheet: { ...sheet, rulers: withSelection(sheet.rulers.map((r) => ({ ...r, selected: r.id === selected }))), view: old.sheet.view },
+        highlightedId: old.highlightedId !== null && ids.has(old.highlightedId) ? old.highlightedId : null,
+        patternSelection: new Set([...old.patternSelection].filter((id) => ids.has(id))),
+      });
+    }
+    sessionsRef.current = sessions;
+    setSheets(state.worksheets.map(({ id, name }) => ({ id, name })));
+    lanesCreatedRef.current = state.lanesCreated;
+    const target = sessions.get(state.currentWorksheetId) ?? sessions.get(state.worksheets[0].id)!;
+    const { sheet } = target;
+    if (sheet.id !== currentSheetIdRef.current) {
+      bringIn(target, state.lanes);
+    } else {
+      sessionStaleRef.current = true;
+      setSheetVersion((version) => version + 1);
+      setRulers(sheet.rulers);
+      setLanes(withSegments(state.lanes, sheet.segments));
+      setTempo(sheet.tempo);
+      setTempoEdit(null);
+      setBlocks(sheet.blocks);
+      updateChains(sheet.chains);
+    }
+    // The screen of the step, as far as it still fits the work.
+    const blockIds = new Set(sheet.blocks.map((b) => b.id));
+    const laneIds = new Set(state.lanes.map((lane) => lane.id));
+    const fits = (anchor: NextAnchor) => ('blockId' in anchor ? blockIds.has(anchor.blockId) : laneIds.has(anchor.laneId));
+    setHighlightedId(ui.highlightedId !== null && blockIds.has(ui.highlightedId) ? ui.highlightedId : null);
+    setSelectedLaneId(ui.selectedLaneId !== null && laneIds.has(ui.selectedLaneId) ? ui.selectedLaneId : selectedLaneIdRef.current !== null && laneIds.has(selectedLaneIdRef.current) ? selectedLaneIdRef.current : null);
+    patternRef.current.selection = new Set([...ui.patternSelection].filter((id) => blockIds.has(id)));
+    const next = nextRef.current;
+    if (next) {
+      const anchor = [ui.next, next.anchor].find((a): a is NextAnchor => !!a && fits(a));
+      nextRef.current = anchor ? { anchor, digits: '', editing: false } : null;
+      const x = anchor && ('x' in anchor ? anchor.x : sheet.blocks.find((b) => b.id === anchor.blockId)?.end);
+      if (x !== undefined && x !== null) scrollIntoView(x);
+    }
+    if (pasteCursorRef.current && ui.pasteCursor && laneIds.has(ui.pasteCursor.laneId)) {
+      pasteCursorRef.current = ui.pasteCursor;
+      scrollIntoView(ui.pasteCursor.x);
+    }
+    if (patternPasteRef.current && ui.patternPaste) {
+      patternPasteRef.current = ui.patternPaste;
+      const pattern = copiedPatternRef.current;
+      if (pattern) {
+        const box = pasteBox(pattern, placementContext(), ui.patternPaste.x);
+        showPlace(box.start, box.end);
+      }
+    }
+    requestDraw();
+  };
+
+  /** Undoes the last change to the work, wherever it was made. */
+  const undoChange = () => {
+    const result = historyRef.current && undo(historyRef.current, currentScreen(), keyOfWork);
+    if (!result) return;
+    historyRef.current = result.history;
+    restoreWork(result.step);
+  };
+
+  /** Redoes the last change undone. */
+  const redoChange = () => {
+    const result = historyRef.current && redo(historyRef.current, currentScreen(), keyOfWork);
+    if (!result) return;
+    historyRef.current = result.history;
+    restoreWork(result.step);
+  };
+
   useImperativeHandle(
     ref,
     () => ({
@@ -2304,8 +2125,9 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         sessionsRef.current = new Map(state.worksheets.map((sheet) => [sheet.id, freshSession(sheet)]));
         setSheets(state.worksheets.map(({ id, name }) => ({ id, name })));
         setSelectedLaneId(null);
-        undoStackRef.current = [];
-        redoStackRef.current = [];
+        // Opened or new work starts a new history, once it is there, with the BPM it comes with.
+        restoringRef.current = true;
+        historyRef.current = null;
         // A copied rectangle or pattern doesn't depend on the work, so it stays for the next one.
         const current = state.worksheets.find((sheet) => sheet.id === state.currentWorksheetId) ?? state.worksheets[0];
         bringIn(sessionsRef.current.get(current.id)!, state.lanes);
@@ -2336,7 +2158,6 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         if (id !== null) setLanes((current) => setLaneSound(current, id, sound));
       },
       leaveMode: (mode) => {
-        if (mode === 'extension') extensionUndoStackRef.current = [];
         if (mode === 'content') stopAudition();
         if (mode === 'depeche' && pasteCursorRef.current) {
           pasteCursorRef.current = null;
@@ -2348,17 +2169,11 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         }
         if (mode === 'next') {
           nextRef.current = null;
-          nextUndoStackRef.current = [];
-          nextRedoStackRef.current = [];
           requestDraw();
         }
-        // The chosen blocks and the copied pattern stay; the paste cursor and the undo history go.
+        // The chosen blocks and the copied pattern stay; the paste cursor goes.
         if (mode === 'pattern') {
-          patternUndoStackRef.current = [];
-          patternRedoStackRef.current = [];
           patternPasteRef.current = null;
-          patternPasteUndoStackRef.current = [];
-          patternPasteRedoStackRef.current = [];
           requestDraw();
         }
       },
@@ -2392,6 +2207,9 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         }
       },
       runCommand: (mode, command) => {
+        // z and y undo and redo the last change to the work in every mode.
+        if (command.action === 'undo') return void undoChange();
+        if (command.action === 'redo') return void redoChange();
         if (mode === 'next') return nextCommand(command);
         if (mode === 'pattern') patternCommand(command);
         if (mode === 'depeche') depecheCommand(command);
@@ -2466,9 +2284,9 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
               type="button"
               className="ruler-button"
               style={{ top: row.controlTop, right: DELETE_BUTTON_RIGHT_PX, width: CONTROL_SIZE_PX, height: CONTROL_SIZE_PX }}
-              data-help="Delete this sub-ruler and the rulers derived from it; z in ruler mode undoes it"
+              data-help="Delete this sub-ruler and the rulers derived from it; z undoes it"
               aria-label="Delete sub-ruler"
-              onClick={() => removeRulerAction(row.node.id)}
+              onClick={() => removeRulerById(row.node.id)}
             >
               <TrashIcon />
             </button>

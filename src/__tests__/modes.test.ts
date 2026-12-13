@@ -52,6 +52,16 @@ describe('what mode', () => {
   });
 });
 
+describe('undo and redo', () => {
+  it('are z and y in every mode but the overlays', () => {
+    for (const mode of MODES) {
+      const expected = isOverlayMode(mode) ? undefined : { action: 'undo' };
+      expect(MODE_COMMANDS[mode].z).toEqual(expected);
+      expect(MODE_COMMANDS[mode].y).toEqual(isOverlayMode(mode) ? undefined : { action: 'redo' });
+    }
+  });
+});
+
 describe('sheet mode', () => {
   it('is set with "m s" and copies, creates, renames, goes to and deletes worksheets with c, n, s, g and d', () => {
     expect(readModeKey(true, 's')).toMatchObject({ mode: 'sheet' });
@@ -61,6 +71,8 @@ describe('sheet mode', () => {
       s: { action: 'sheetName' },
       g: { action: 'goSheet' },
       d: { action: 'deleteSheet' },
+      z: { action: 'undo' },
+      y: { action: 'redo' },
     });
   });
 });

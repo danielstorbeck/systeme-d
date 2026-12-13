@@ -345,6 +345,16 @@ export function Toolbar({
   // mode (see MODE_COMMANDS).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      // Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z redoes the last change to the work, except in text fields, which
+      // keep their own undo.
+      const key = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.isComposing && (key === 'z' || key === 'y')) {
+        const target = e.target instanceof Element ? e.target : null;
+        if (target?.closest('textarea, [contenteditable="true"], input:not([type="range"]):not([type="checkbox"]):not([type="radio"])')) return;
+        e.preventDefault();
+        onCommandRef.current(modeRef.current, { action: key === 'y' || e.shiftKey ? 'redo' : 'undo' });
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || keysTakenRef.current) return;
       const target = e.target instanceof Element ? e.target : null;
       const inLetterField =
@@ -923,6 +933,7 @@ export function Toolbar({
               <li>Ctrl + wheel, or pinch on a trackpad, zooms at the mouse pointer.</li>
               <li>Ctrl + drag on a sub-ruler moves it, with the rulers derived from it, against its parent.</li>
               <li>Shift + wheel, or a sideways trackpad swipe, moves along the rulers even over a rectangle, without changing its pitch.</li>
+              <li>Ctrl + Z undoes the last change to the project, Ctrl + Y redoes it (z and y without Ctrl do the same).</li>
             </ul>
           </>
         )}

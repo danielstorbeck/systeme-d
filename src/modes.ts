@@ -65,7 +65,7 @@ export const MODE_SUMMARIES: Record<Mode, string> = {
   transport: 'play, stop and loop, between the borders if they are visible',
   next: 'add rectangles and empty spaces one after the other, to the right of the highlighted rectangle',
   pattern: 'choose rectangles of some lanes between the borders, copy (or cut) them as a pattern and paste it into empty space, or integrate its rectangles one by one into the empty places among others, or overwrite or trim the rectangles in its way, once or several times in a row; a copied pattern can be pasted in another worksheet',
-  sheet: 'create, copy, rename, delete and go to worksheets. Each has its own sub-rulers, rectangles, segment lines, view, borders and undo history, and is exported on its own; the lanes, the BPM and the mode are shared',
+  sheet: 'create, copy, rename, delete and go to worksheets. Each has its own sub-rulers, rectangles, segment lines, view and borders, and is exported on its own; the lanes, the BPM and the mode are shared',
 };
 
 /** Help, about, why and what mode show a box over the work; leaving them goes back to the mode before, as it was. */
@@ -145,8 +145,21 @@ const listBindings = (thing: string, create: Binding): Binding[] => [
   { key: 'j', command: { action: 'move', offset: 1 }, description: `move the selected ${thing} down` },
   { key: 'k', command: { action: 'move', offset: -1 }, description: `move the selected ${thing} up` },
   { key: 'r', command: { action: 'remove' }, description: `remove the selected ${thing}` },
-  { key: 'z', command: { action: 'undo' }, description: `undo the last removal of a ${thing}` },
-  { key: 'y', command: { action: 'redo' }, description: `redo the last undone removal of a ${thing}` },
+];
+
+/** Undo and redo, the same in every mode but the overlays. */
+const UNDO_BINDINGS: Binding[] = [
+  {
+    key: 'z',
+    command: { action: 'undo' },
+    description:
+      'undo the last change to the project, made in any mode or worksheet: to rectangles, rulers, lanes, segment lines, the BPM lane, worksheets or the BPM; one step is what one key, one click or drag, or one visit to a text field changed. A change made in another worksheet shows that worksheet. The highlight and the green line or paste cursor shown go back to where they were. Ctrl+Z does the same outside text fields',
+  },
+  {
+    key: 'y',
+    command: { action: 'redo' },
+    description: 'redo the last undone change; a new change makes what was undone final. Ctrl+Y or Ctrl+Shift+Z does the same outside text fields',
+  },
 ];
 
 /** Content mode's keys for the drums of the kit, in a drum lane. */
@@ -166,8 +179,6 @@ const BINDINGS: Record<Mode, Binding[]> = {
     { key: 'j', command: { action: 'highlight', direction: 'down' }, description: 'highlight the nearest rectangle on the next lane below that has rectangles' },
     { key: 'k', command: { action: 'highlight', direction: 'up' }, description: 'highlight the nearest rectangle on the next lane above that has rectangles' },
     { key: 'g', command: { action: 'mark' }, description: 'go to the Mark field; type a mark of the main ruler and press Enter to scroll there' },
-    { key: 'z', command: { action: 'undo' }, description: 'undo the last deletion of a rectangle and highlight it again; while the paste cursor is shown, undo the last paste instead' },
-    { key: 'y', command: { action: 'redo' }, description: 'redo the last undone deletion of a rectangle; while the paste cursor is shown, redo the last undone paste instead' },
     {
       key: 'c',
       command: { action: 'copy' },
@@ -242,16 +253,6 @@ const BINDINGS: Record<Mode, Binding[]> = {
       description:
         'put a rectangle of the typed length after the green line, with the content of the rectangle before it on that lane, and go to its Pitch field: type the pitch, e.g. 5a#, or Enter alone to keep the copied one, or in a drum lane choose the drum with the arrow keys or the drum keys of content mode, and press Enter. The line then moves to its right end',
     },
-    {
-      key: 'z',
-      command: { action: 'undo' },
-      description: 'undo the last space or rectangle, one step at a time: the rectangle goes and the green line goes back; leaving next mode forgets them',
-    },
-    {
-      key: 'y',
-      command: { action: 'redo' },
-      description: 'redo the last undone space or rectangle, with the pitch it had; a rectangle only comes back if its place is still free',
-    },
   ],
   pattern: [
     { key: 'h', command: { action: 'highlight', direction: 'left' }, description: 'move the select cursor to the rectangle to the left on its lane, between the borders; while the paste cursor is shown, move it to its previous place: in Exact placement by the period all the edges\' rulers share, otherwise to the previous mark of the selected ruler (the main ruler if none is selected)' },
@@ -319,12 +320,6 @@ const BINDINGS: Record<Mode, Binding[]> = {
         'paste the pattern where the paste cursor is, if the space is empty (green); with the integrating cursor of i, paste only its green rectangles, into the empty places between the rectangles already there; with the overwriting cursor of o, paste all its rectangles, deleting the red ones in their way; with the trimming cursor of t, paste all its rectangles, shortening or splitting those in their way so that just their places are freed. The cursor then moves on to its first place after the pasted pattern, so that repeated v pastes the pattern again and again in a row',
     },
     {
-      key: 'z',
-      command: { action: 'undo' },
-      description: 'undo the last change to the chosen rectangles or the last cut, which puts the rectangles back, one step at a time; while the paste cursor is shown, undo the last paste instead and move the cursor back. Leaving pattern mode forgets them',
-    },
-    { key: 'y', command: { action: 'redo' }, description: 'redo the last undone change to the chosen rectangles or cut; while the paste cursor is shown, redo the last undone paste, if its space is still empty (an overwriting paste deletes what is in its way again)' },
-    {
       key: 'r',
       command: { action: 'placement' },
       description: 'switch the placement of pastes, here and in depeche mode: Exact, Free, Quantized, Scaled, then Exact again (see p)',
@@ -351,7 +346,6 @@ const BINDINGS: Record<Mode, Binding[]> = {
     { key: 'g', command: { action: 'resize', side: 'left', offset: 1 }, description: 'move the left edge of the highlighted rectangle to the next mark of the selected ruler, which it then lies on; it cannot reach the right edge' },
     { key: 'h', command: { action: 'resize', side: 'right', offset: -1 }, description: 'move the right edge of the highlighted rectangle to the previous mark of the selected ruler, which it then lies on; it cannot reach the left edge' },
     { key: 'l', command: { action: 'resize', side: 'right', offset: 1 }, description: 'move the right edge of the highlighted rectangle to the next mark of the selected ruler, which it then lies on' },
-    { key: 'z', command: { action: 'undo' }, description: 'undo the last resize, with the ruler the edge lay on before, one step at a time; leaving extension mode forgets them' },
   ],
   lane: listBindings('lane', { key: 'n', command: { action: 'create' }, description: 'create a new lane at the bottom' }),
   ruler: listBindings('ruler', {
@@ -454,18 +448,21 @@ const OTHER_KEYS: Partial<Record<Mode, KeyHelp[]>> = {
   ],
 };
 
+/** A mode's bindings, with undo and redo unless it is an overlay. */
+const bindingsOf = (mode: Mode): Binding[] => (isOverlayMode(mode) ? BINDINGS[mode] : [...BINDINGS[mode], ...UNDO_BINDINGS]);
+
 /** The keys each mode reads as commands, by KeyboardEvent.key in lower case. */
 export const MODE_COMMANDS: Record<Mode, Record<string, Command>> = Object.fromEntries(
   MODES.map((mode) => [
     mode,
-    Object.fromEntries(BINDINGS[mode].map((b) => [b.key === 'Esc' ? 'escape' : b.key.toLowerCase(), b.command])),
+    Object.fromEntries(bindingsOf(mode).map((b) => [b.key === 'Esc' ? 'escape' : b.key.toLowerCase(), b.command])),
   ]),
 ) as Record<Mode, Record<string, Command>>;
 
 /** All keys a mode reads, for the help overlay. */
 export function modeHelp(mode: Mode): KeyHelp[] {
   return [
-    ...BINDINGS[mode].filter((b) => !b.unlisted).map((b) => ({ keys: b.key, description: b.description })),
+    ...bindingsOf(mode).filter((b) => !b.unlisted).map((b) => ({ keys: b.key, description: b.description })),
     ...(OTHER_KEYS[mode] ?? []),
   ];
 }

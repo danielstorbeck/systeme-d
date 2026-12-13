@@ -14,11 +14,12 @@ import {
   saveAutosave,
   serializeProject,
   toDocument,
+  workKey,
   type WorkspaceState,
 } from '../project';
 import { chainOf } from '../ruler/chains';
 import { addLane } from '../ruler/lanes';
-import { addSubRuler, INITIAL_RULERS, setRatio } from '../ruler/rulers';
+import { addSubRuler, INITIAL_RULERS, selectRuler, setRatio } from '../ruler/rulers';
 import { emptyWorksheet, storedLanes, type Worksheet } from '../ruler/worksheets';
 import { EMPTY_TEMPO } from '../tempo';
 
@@ -69,6 +70,16 @@ class MemoryStorage {
 describe('project documents', () => {
   it('survive a round trip through JSON', () => {
     expect(parseProject(serializeProject(doc))).toEqual(doc);
+  });
+
+  it('have a key for undo that ignores the current worksheet, the views, the selected ruler and the order of keys', () => {
+    const key = workKey(state, 120);
+    const reordered = { ...state, worksheets: state.worksheets.map(({ view, blocks, ...sheet }) => ({ view: { ...view, offsetX: 9 }, ...sheet, blocks: blocks.map((b) => Object.fromEntries(Object.entries(b).reverse()) as typeof b) })) };
+    expect(workKey({ ...reordered, currentWorksheetId: 1 }, 120)).toBe(key);
+    expect(workKey({ ...state, worksheets: [{ ...sheet, rulers: selectRuler(sheet.rulers, 1) }, state.worksheets[1]] }, 120)).toBe(key);
+    expect(workKey(state, 90)).not.toBe(key);
+    expect(workKey({ ...state, worksheets: [{ ...sheet, blocks: [{ ...blocks[0], pitch: 65 }] }, state.worksheets[1]] }, 120)).not.toBe(key);
+    expect(workKey({ ...state, worksheets: [{ ...sheet, name: 'Bridge' }, state.worksheets[1]] }, 120)).not.toBe(key);
   });
 
   it('select the main ruler in worksheets saved without a selected ruler', () => {

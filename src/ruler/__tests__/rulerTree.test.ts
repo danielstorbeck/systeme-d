@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addSubRuler, INITIAL_RULERS, MAIN_RULER_ID, orderRulers, selectRuler, type RulerNode } from '../rulers';
-import { moveRuler, neighbourRuler, removeRulerTree, restoreRulerTree, rulerAfterRemoval } from '../rulerTree';
+import { moveRuler, neighbourRuler, removeRulerTree, rulerAfterRemoval } from '../rulerTree';
 
 /** Main ruler 0 with sub-rulers 1 (which has 3 and 4 derived from it) and 2, shown as 0, 1, 3, 4, 2. */
 const rulers = [
@@ -11,7 +11,6 @@ const rulers = [
 ].reduce((all, [id, parentId]) => addSubRuler(all, parentId, id), INITIAL_RULERS);
 
 const shown = (list: RulerNode[]) => orderRulers(list).map((r) => r.node.id);
-const selected = (list: RulerNode[]) => list.find((r) => r.selected)?.id;
 
 describe('ruler selection', () => {
   it('moves through the rulers in display order, the main ruler at the top', () => {
@@ -62,18 +61,5 @@ describe('removing rulers', () => {
     expect(rulerAfterRemoval(bottom.rulers, bottom.removal)).toBe(4);
     const only = removeRulerTree(addSubRuler(INITIAL_RULERS, 0, 1), 1)!;
     expect(rulerAfterRemoval(only.rulers, only.removal)).toBe(MAIN_RULER_ID);
-  });
-
-  it('puts a removed tree back at its place and selects it', () => {
-    const { rulers: after, removal } = removeRulerTree(selectRuler(rulers, 1), 1)!;
-    const restored = restoreRulerTree(selectRuler(after, 2), removal);
-    expect(shown(restored)).toEqual([0, 1, 3, 4, 2]);
-    expect(selected(restored)).toBe(1);
-  });
-
-  it('puts it last among its siblings if they have become fewer', () => {
-    const { rulers: after, removal } = removeRulerTree(rulers, 4)!;
-    const restored = restoreRulerTree(removeRulerTree(after, 3)!.rulers, removal);
-    expect(shown(restored)).toEqual([0, 1, 4, 2]);
   });
 });

@@ -55,6 +55,25 @@ export function toDocument(name: string, state: WorkspaceState, bpm: number = DE
   return { version: PROJECT_VERSION, name, bpm, ...state };
 }
 
+/**
+ * A key for comparing the work of states, with the project's BPM: equal exactly when they differ at most in what is
+ * no change to the work, i.e. which worksheet is current, the views, and which ruler is selected.
+ */
+export function workKey(state: WorkspaceState, bpm: number): string {
+  // Objects are written with their keys in order, so that the same work built in different ways gives the same key.
+  const sorted = (_key: string, value: unknown) =>
+    isObject(value) && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : value;
+  return JSON.stringify({
+    bpm,
+    lanes: state.lanes,
+    lanesCreated: state.lanesCreated,
+    worksheets: state.worksheets.map(({ view: _view, rulers, ...sheet }) => ({
+      ...sheet,
+      rulers: rulers.map(({ selected: _selected, ...ruler }) => ruler),
+    })),
+  }, sorted);
+}
+
 export function serializeProject(doc: ProjectDocument): string {
   return JSON.stringify(compact(doc), null, 2);
 }

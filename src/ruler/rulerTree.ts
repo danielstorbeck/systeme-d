@@ -1,4 +1,4 @@
-import { MAIN_RULER_ID, orderRulers, removeRuler, selectRuler, type RulerNode } from './rulers';
+import { MAIN_RULER_ID, orderRulers, removeRuler, type RulerNode } from './rulers';
 
 /** The sub-rulers in display order, top first; the main ruler is left out since it can't be moved or removed. */
 function subRulers(rulers: RulerNode[]): RulerNode[] {
@@ -47,12 +47,10 @@ export function moveRuler(rulers: RulerNode[], id: number, offset: number): Rule
   );
 }
 
-/** A removed ruler with the rulers derived from it, enough to put them back where they were. */
+/** A removed ruler with the rulers derived from it, and where it was. */
 export interface RulerRemoval {
   /** The removed ruler first, then its subtree, in list order. */
   nodes: RulerNode[];
-  /** Its position among its siblings. */
-  siblingIndex: number;
   /** Its position among the sub-rulers in display order. */
   displayIndex: number;
 }
@@ -66,23 +64,9 @@ export function removeRulerTree(rulers: RulerNode[], id: number): { rulers: Rule
     rulers: remaining,
     removal: {
       nodes: rulers.filter((r) => !remaining.includes(r)),
-      siblingIndex: rulers.filter((r) => r.parentId === node.parentId).indexOf(node),
       displayIndex: subRulers(rulers).indexOf(node),
     },
   };
-}
-
-/**
- * Puts a removed ruler tree back at its old place among its siblings (last if they have become fewer), and
- * selects its top ruler. Unchanged if the ruler it was derived from no longer exists.
- */
-export function restoreRulerTree(rulers: RulerNode[], removal: RulerRemoval): RulerNode[] {
-  const [top] = removal.nodes;
-  if (!rulers.some((r) => r.id === top.parentId)) return rulers;
-  const nodes = removal.nodes.map((node) => ({ ...node, selected: false }));
-  const before = rulers.filter((r) => r.parentId === top.parentId)[removal.siblingIndex];
-  const at = before ? rulers.indexOf(before) : rulers.length;
-  return selectRuler([...rulers.slice(0, at), ...nodes, ...rulers.slice(at)], top.id);
 }
 
 /** The ruler to select after a removal: the sub-ruler that moved up into its place, else the one above, else the main ruler. */

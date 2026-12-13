@@ -6,7 +6,7 @@ A project is everything you work on at one time, saved in one file. It has a nam
 
 ## Worksheets
 
-A worksheet is one page of the project. Each worksheet has its own sub-rulers, rectangles, segment lines, BPM lane, view, borders and undo history, and each is exported on its own. The lanes and the default tempo are shared by all worksheets, so you can try out variations of the same piece side by side. A worksheet has a name, which you can change in the Sheet field.
+A worksheet is one page of the project. Each worksheet has its own sub-rulers, rectangles, segment lines, BPM lane, view and borders, and each is exported on its own. The lanes and the default tempo are shared by all worksheets, so you can try out variations of the same piece side by side. A worksheet has a name, which you can change in the Sheet field.
 
 ## The main ruler and its sub-rulers
 
@@ -52,6 +52,10 @@ When you paste a copied rectangle or pattern, the placement in the Rectangles ro
 ## Borders and the playhead
 
 Two green borders can mark an interval of the worksheet. Playback, looping and pattern mode work between the borders while they are visible. The playhead shows where playback is.
+
+## Undo
+
+Everything that is saved in the project can be undone: rectangles, rulers, lanes, segment lines, the BPM lane, worksheets and the BPM. There is one history for the whole project. Press z, or Ctrl+Z outside a text field, in any mode to undo the last change, and y, or Ctrl+Y, to redo it. If the change was made in another worksheet, that worksheet is shown. Undo also puts the highlight back where it was, and the green line of next mode or a paste cursor, if one is shown. One step is what one key, one click or drag, or one visit to a text field changed. Selecting rulers or lanes, choosing rectangles in pattern mode, moving cursors and scrolling are not steps. The history starts afresh when a project is opened or started over, and is not saved.
 
 ## Modes
 
