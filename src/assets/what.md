@@ -33,6 +33,8 @@ A lane can be divided into segments by segment lines, for example to mark the ph
 
 The BPM lane sits between the rulers and the other lanes; the "BPM lane" button shows and hides it. Its segment lines divide the time of the worksheet into segments, and each segment can have its own tempo. A segment without one plays at the project's tempo, the default. The tempos of the BPM lane apply to playback, to the MIDI export, where they become the tempo changes of the file, and to the score export. A tempo change holds for all lanes, so in the score each line of the BPM lane is also a bar line in every staff.
 
+In the score, a staff's bar lines are its lane's segment lines. A lane without any takes the BPM lane's lines; with neither, each interval of the main ruler is a bar of 4/4. And since every line of the BPM lane is a bar line in all staves, it also divides the bars of lanes that have their own lines. With Segmentation on, every lane shows the BPM lane's lines greyed out next to its own, with the length of each bar, so it shows the bars its staff will have. The bars of a lane never depend on the other lanes or on their order.
+
 ## Rectangles
 
 A rectangle is one sound in a lane. Each of its two edges sits on a mark of a ruler of its own, so its start and length are always exact. A newly drawn rectangle has both edges on the selected ruler. When you resize it with another ruler, the moved edge goes onto that ruler, so a rectangle can start on a triplet and end on an eighth. A rectangle has:

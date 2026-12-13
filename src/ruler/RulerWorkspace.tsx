@@ -303,6 +303,8 @@ const OWN_TEMPO_FONT = '600 12px system-ui, sans-serif';
 const TEMPO_INPUT_MIN_WIDTH_PX = 56;
 /** A segment's length is only shown if it fits between its lines with this much room on either side. */
 const SEGMENT_LABEL_PADDING_PX = 3;
+/** A BPM line this close to a segment line (in main-ruler intervals) is the same line. */
+const SAME_LINE_EPSILON = 1e-9;
 /** The volume label spans the width of the delete and plus buttons above it. */
 const VOLUME_LABEL_WIDTH_PX = RIGHT_GUTTER_PX - 2 * PLUS_BUTTON_RIGHT_PX;
 
@@ -722,19 +724,29 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     if (tempoRow) drawLane(ctx, viewRef.current, rulerWidth, tempoRow.segmentTop, 2 * LANE_HEIGHT_PX);
 
     const style = getComputedStyle(canvas);
-    // With segmentation on, a thin line parts each lane's segment lines (above) from its blocks (below). The line
-    // a click would set is drawn muted under the pointer; a set line under the pointer, which a click removes, in
-    // the highlight colour.
+    // With segmentation on, a thin line parts each lane's segment lines (above) from its blocks (below). Each lane
+    // also shows the BPM lane's lines muted, as they are bar lines in every staff of the score. The line a click
+    // would set is drawn muted under the pointer; a set line under the pointer, which a click removes, in the
+    // highlight colour.
     const pointer = pointerRef.current;
     const target = pointer ? segmentTarget(pointer.x, pointer.y) : undefined;
     const thinColor = style.getPropertyValue('--line').trim() || ink;
     const laneLeft = Math.max(0, Math.round(toScreen(viewRef.current, FIRST_MARK)) + 0.5);
     const lineX = (worldX: number) => Math.round(toScreen(viewRef.current, worldX)) + 0.5;
+    const muted = style.getPropertyValue('--muted').trim() || ink;
     /**
-     * The segment lines in the part from segmentTop to top, with each segment's length, and the line under the
-     * pointer, if any.
+     * The segment lines in the part from segmentTop to top, the `borrowed` ones muted where no segment line is, with
+     * the length of each segment between them, and the line under the pointer, if any. The lengths are muted if
+     * there are only borrowed lines.
      */
-    const drawSegmentPart = (lines: number[], segmentTop: number, top: number, hovered: { x: number; existing: boolean } | undefined) => {
+    const drawSegmentPart = (
+      lines: number[],
+      segmentTop: number,
+      top: number,
+      hovered: { x: number; existing: boolean } | undefined,
+      borrowed: number[] = [],
+    ) => {
+      const extra = borrowed.filter((b) => !lines.some((line) => Math.abs(line - b) < SAME_LINE_EPSILON));
       ctx.lineWidth = 1;
       ctx.strokeStyle = thinColor;
       ctx.beginPath();
@@ -743,22 +755,26 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       ctx.stroke();
       const lineTop = segmentTop + SEGMENT_LINE_INSET_PX;
       const lineBottom = top - SEGMENT_LINE_INSET_PX;
-      ctx.strokeStyle = ink;
-      ctx.beginPath();
-      for (const line of lines) {
-        const x = lineX(line);
-        if (x < -1 || x > rulerWidth + 1 || (hovered?.existing && hovered.x === line)) continue;
-        ctx.moveTo(x, lineTop);
-        ctx.lineTo(x, lineBottom);
-      }
-      ctx.stroke();
+      const stroke = (xs: number[], color: string) => {
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        for (const line of xs) {
+          const x = lineX(line);
+          if (x < -1 || x > rulerWidth + 1 || (hovered?.existing && hovered.x === line)) continue;
+          ctx.moveTo(x, lineTop);
+          ctx.lineTo(x, lineBottom);
+        }
+        ctx.stroke();
+      };
+      stroke(extra, muted);
+      stroke(lines, ink);
       // Each segment shows its length in main-ruler intervals, e.g. "3/8"; the first one starts at the lane's left border.
       ctx.save();
       ctx.font = SEGMENT_LABEL_FONT;
-      ctx.fillStyle = ink;
+      ctx.fillStyle = lines.length > 0 ? ink : muted;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const bounds = [FIRST_MARK, ...lines];
+      const bounds = [FIRST_MARK, ...[...lines, ...extra].sort((a, b) => a - b)];
       for (let i = 1; i < bounds.length; i++) {
         const left = lineX(bounds[i - 1]);
         const right = lineX(bounds[i]);
@@ -769,7 +785,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       }
       ctx.restore();
       if (hovered) {
-        ctx.strokeStyle = hovered.existing ? highlight : style.getPropertyValue('--muted').trim() || ink;
+        ctx.strokeStyle = hovered.existing ? highlight : muted;
         ctx.lineWidth = hovered.existing ? SELECTED_LINE_WIDTH : 1;
         const x = Math.round(toScreen(viewRef.current, hovered.x)) + (ctx.lineWidth % 2) / 2;
         ctx.beginPath();
@@ -778,9 +794,10 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         ctx.stroke();
       }
     };
+    const tempoLines = latestRef.current.tempo.lines;
     for (const { lane, top, segmentTop } of laneRows) {
       if (segmentTop === null) continue;
-      drawSegmentPart(lane.segments, segmentTop, top, target?.laneRow.lane.id === lane.id ? target : undefined);
+      drawSegmentPart(lane.segments, segmentTop, top, target?.laneRow.lane.id === lane.id ? target : undefined, tempoLines);
     }
     // The BPM lane: its segment lines on top, below them each segment's speed, the default ones muted. The segment
     // being typed shows the field instead, which follows the view.
@@ -790,7 +807,6 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const muted = style.getPropertyValue('--muted').trim() || ink;
       const bounds = [FIRST_MARK, ...lines];
       bpms.forEach((own, i) => {
         if (i === tempoEditRef.current) return;

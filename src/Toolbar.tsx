@@ -778,7 +778,7 @@ export function Toolbar({
           data-help={
             segmentation
               ? 'Hide the segment lines above the lanes'
-              : 'Show segment lines above the lanes: click there to set a line on a mark of the selected ruler, which needs a lighter background; click a line to remove it'
+              : 'Show segment lines above the lanes: click there to set a line on a mark of the selected ruler, which needs a lighter background; click a line to remove it. Every lane also shows the lines of the BPM lane greyed out, as they are bar lines in the score too'
           }
           onClick={() => onSegmentationChange(!segmentation)}
         >
@@ -835,7 +835,7 @@ export function Toolbar({
         <button
           type="button"
           className="toolbar-button toolbar-cell span-4"
-          data-help="Download the worksheet's rectangles as a LilyPond score, <name>.<sheet>.<date_time>.ly: a staff per lane, bars from the segmentation"
+          data-help="Download the worksheet's rectangles as a LilyPond score, <name>.<sheet>.<date_time>.ly: a staff per lane, bars from the lane's segment lines, or else from the BPM lane's"
           onClick={onScoreExport}
         >
           Score export
@@ -925,7 +925,7 @@ export function Toolbar({
               <li>Click a rectangle to highlight it; hold the button down on it to hear it.</li>
               <li>Roll the wheel over a rectangle to change its pitch.</li>
               <li>Click a lane name to select the lane; roll the wheel over its volume to change it.</li>
-              <li>With &quot;Segmentation&quot; on, click above a lane to set a segment line on a mark of the selected ruler, if it has a lighter background, or to remove a line.</li>
+              <li>With &quot;Segmentation&quot; on, click above a lane to set a segment line on a mark of the selected ruler, if it has a lighter background, or to remove a line. Every lane also shows the BPM lane's lines greyed out: they are bar lines in the score too, and a lane without lines of its own takes its bars from them.</li>
               <li>With &quot;BPM lane&quot; on, click its upper part to set or remove a segment line, and a segment to type its own speed.</li>
             </ul>
             <p className="hint">With mouse and keyboard:</p>

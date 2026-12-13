@@ -85,7 +85,8 @@ describe('exportScore', () => {
     // Lines half a bar and a bar after mark 1; the segment between them is faster, the rest plays at the default.
     const tempo = { lines: [1.5, 2], bpms: [null, 150, null] };
     const score = exportScore('t', [lane(1), lane(2, { segments: [3] })], [block(1, 0, 2), block(2, 0, 2)], 100, undefined, tempo)!;
-    expect(music(score)).toEqual(["c'2~ |", "c'2~ |", "c'1 |", "c'2~ |", "c'2~ |", "c'1 |"]);
+    // Lane 1 has no segment lines, so its bars are the BPM lane's: half bars, the last one repeated.
+    expect(music(score)).toEqual(["c'2~ |", "c'2~ |", "c'2~ |", "c'2 |", "c'2~ |", "c'2~ |", "c'1 |"]);
     expect(score.match(/\\tempo 4 = \d+/g)).toEqual(['\\tempo 4 = 100', '\\tempo 4 = 150', '\\tempo 4 = 100']);
     // The tempo marks go into the top staff only.
     expect(score.indexOf('\\tempo 4 = 150')).toBeLessThan(score.indexOf('instrumentName = "Lane 2"'));
@@ -133,9 +134,18 @@ describe('exportScore', () => {
   });
 
   it('follows the segmentation, giving each staff its own time where the bars differ', () => {
-    const score = exportScore('s', [lane(1, { segments: [1.75] }), lane(2)], [block(1, 0, 1.5), block(2, 0, 0.5)], 120)!;
+    const blocks = [block(1, 0, 1.5), block(2, 0, 0.5)];
+    const tempo = { lines: [1.75], bpms: [null, null] };
+    // Lane 2 has no segment lines: it follows the BPM lane, as lane 1 does with its own lines.
+    const score = exportScore('s', [lane(1, { segments: [1.75] }), lane(2)], blocks, 120, undefined, tempo)!;
     expect(score).toContain('\\time 3/4');
     expect(score).not.toContain('Timing_translator');
+    // The order of the lanes changes nothing but the order of the staves.
+    const reordered = exportScore('s', [lane(2), lane(1, { segments: [1.75] })], blocks, 120, undefined, tempo)!;
+    expect(music(reordered).sort()).toEqual(music(score).sort());
+    // Without lines of its own or of the BPM lane, a lane has 4/4 bars, even when another lane has lines.
+    const alone = exportScore('a', [lane(1, { segments: [1.75] }), lane(2)], blocks, 120)!;
+    expect(alone).toContain('\\consists "Timing_translator"');
     const poly = exportScore('p', [lane(1, { segments: [1.75] }), lane(2, { segments: [2] })], [block(1, 0, 1.5), block(2, 0, 0.5)], 120)!;
     expect(poly).toContain('\\consists "Timing_translator"');
   });

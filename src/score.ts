@@ -12,8 +12,9 @@ import { EMPTY_TEMPO, tempoChanges, type TempoLane } from './tempo';
  * A LilyPond score of the lanes' blocks. Time is counted in whole notes from mark 1 of the main ruler, so that a
  * main-ruler interval is a 4/4 bar, as in the MIDI export. Each lane with blocks gets a staff: a drum staff for
  * drums, a staff in the lane's key otherwise, with the blocks' lyrics (not their X-SAMPA) under it in voice lanes.
- * The lanes' segment lines are the bar lines; without any, every main-ruler interval is a bar of 4/4. A tempo change
- * holds for all lanes, so each line of the BPM lane is a bar line in every staff too, and the tempo marks stand there.
+ * A lane's segment lines are its bar lines; a lane without any takes the lines of the BPM lane, and with neither, every
+ * main-ruler interval is a bar of 4/4. A tempo change holds for all lanes, so each line of the BPM lane is a bar line in
+ * every staff too, and the tempo marks stand there.
  * Notes whose edges don't fall on binary fractions of a bar (rulers whose ratio against the main ruler isn't m:n
  * with m a power of two) are written in tuplets, nested where that is simpler.
  */
@@ -338,7 +339,8 @@ function laneStaff(lane: Lane, blocks: Block[], bars: Bar[], tempos: Map<string,
 
 /**
  * The score of the lanes with blocks, in lane order, as a LilyPond file; undefined if no lane has blocks. Lanes
- * without segment lines take those of the topmost lane that has any. If the staves' bars differ, each staff keeps
+ * without segment lines take those of the BPM lane, so that no staff depends on the order of the lanes or on another
+ * lane. If the staves' bars differ, each staff keeps
  * its own time. The title is `name`, with the subtitle under it if one is given. The tempo is `bpm`, except in the
  * segments of the BPM lane that set their own.
  */
@@ -356,9 +358,8 @@ export function exportScore(
     const x = toFraction(b.end - FIRST_MARK);
     return cmp(x, max) > 0 ? x : max;
   }, ZERO);
-  const shared = lanes.find((lane) => lane.segments.length > 0)?.segments ?? [];
   const cuts = tempo.lines.map((x) => toFraction(x - FIRST_MARK));
-  const barsByLane = used.map((lane) => cutBars(barsOf(lane.segments.length > 0 ? lane.segments : shared, end), cuts));
+  const barsByLane = used.map((lane) => cutBars(barsOf(lane.segments.length > 0 ? lane.segments : tempo.lines, end), cuts));
   const key = (bars: Bar[]) => bars.map((bar) => `${bar.end.n}/${bar.end.d}`).join(' ');
   const polymetric = barsByLane.some((bars) => key(bars) !== key(barsByLane[0]));
   // A tempo mark where the speed changes, in whole beats per minute as LilyPond writes them.
