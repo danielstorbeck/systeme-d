@@ -58,9 +58,9 @@ export const MODE_SUMMARIES: Record<Mode, string> = {
   about: 'show what Système D is and who brings it to you',
   why: 'explain why you would use Système D',
   what: 'explain the most important elements of Système D and their properties',
-  extension: 'resize the highlighted rectangle mark by mark of the selected sub-ruler, into free space, at least one interval wide',
+  extension: 'resize the highlighted rectangle mark by mark of the selected ruler, into free space, as long as it keeps a length',
   lane: 'create, remove, select and move lanes; the lanes are the same in all worksheets',
-  ruler: 'derive, remove, select and move sub-rulers; changing or removing a ruler moves nothing that was placed with it',
+  ruler: 'select the main ruler or a sub-ruler, and derive, remove and move sub-rulers; one ruler is always selected, at first the main ruler. Changing or removing a ruler moves nothing that was placed with it',
   border: 'mark an interval with two green borders, moved along the marks of the selected ruler; they stay where they are when rulers change',
   transport: 'play, stop and loop, between the borders if they are visible',
   next: 'add rectangles and empty spaces one after the other, to the right of the highlighted rectangle',
@@ -414,7 +414,7 @@ const OTHER_KEYS: Partial<Record<Mode, KeyHelp[]>> = {
     {
       keys: 'm b',
       description:
-        'if the borders are hidden, puts the left one on the leftmost mark in view and the right one on the mark nearest the middle; needs a selected sub-ruler. A border stays where it is when another ruler is selected, or a ruler is changed or removed; from between two marks of the selected ruler, its first step goes to the neighbouring mark',
+        'if the borders are hidden, puts the left one on the leftmost mark in view and the right one on the mark nearest the middle of the selected ruler. A border stays where it is when another ruler is selected, or a ruler is changed or removed; from between two marks of the selected ruler, its first step goes to the neighbouring mark',
     },
   ],
   next: [
@@ -446,7 +446,7 @@ const OTHER_KEYS: Partial<Record<Mode, KeyHelp[]>> = {
     {
       keys: 'h l j k',
       description:
-        'while the paste cursor is shown: move it a mark of the selected ruler left or right, or to the lane below or above. It is as long as the copy in intervals of the selected ruler, green where the place is free and red over a rectangle',
+        'while the paste cursor is shown: move it to its previous or next place (see p), or to the lane below or above. It shows where the copy goes in the current placement, green where the place is free and red over a rectangle',
     },
     ...RECTANGLE_KEYS,
     { keys: 'Enter', description: 'in the Mark field: scroll to the mark and leave the field' },

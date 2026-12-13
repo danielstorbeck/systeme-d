@@ -220,7 +220,7 @@ export const isPlacement = (value: unknown): value is Placement => PLACEMENTS.in
 
 /**
  * What placing needs besides the pattern: the placement, the ruler tree (for edges that need another ruler), and the
- * chain of the selected ruler, the empty chain of the main ruler if none is selected.
+ * chain of the selected ruler (the empty chain for the main ruler).
  */
 export interface PlacementContext {
   placement: Placement;

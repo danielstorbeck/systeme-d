@@ -139,8 +139,8 @@ export interface RulerWorkspaceHandle {
   /** Deletes the current worksheet and shows the next one (else the one before); false if it is the only one. */
   deleteWorksheet: () => boolean;
   /**
-   * Prepares a mode that was just set: lane mode selects the top lane, ruler mode the top sub-ruler if none is,
-   * border mode shows the borders if they are hidden and a sub-ruler is selected.
+   * Prepares a mode that was just set: lane mode selects the top lane, border mode shows the borders if they are
+   * hidden.
    */
   enterMode: (mode: Mode) => void;
   /** Tidies up after a mode: leaving transport mode hides the stopped playhead. */
@@ -421,7 +421,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   /** The borders of border mode, or null while hidden; they stay where they were put when the rulers change. */
   const bordersRef = useRef<Borders | null>(null);
   const layoutRef = useRef({ rows, gutter, laneRows, tempoRow, blocks, highlightedId });
-  /** The chain of the selected ruler, or undefined if none is selected. */
+  /** The chain of the selected ruler (the empty chain of the main ruler); undefined only if the rulers have no selection, which shouldn't happen. */
   const selectedChain = () => {
     const nodes = layoutRef.current.rows.map((row) => row.node);
     const selected = nodes.find((node) => node.selected);
@@ -429,7 +429,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   };
   const placementRef = useRef(placement);
   placementRef.current = placement;
-  /** How a paste places a copy now: the placement, the rulers, and the selected ruler's chain (the main ruler's if none is). */
+  /** How a paste places a copy now: the placement, the rulers, and the selected ruler's chain. */
   const placementContext = (): PlacementContext => ({
     placement: placementRef.current,
     rulers: layoutRef.current.rows.map((row) => row.node),
@@ -745,14 +745,12 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       ctx.fillStyle = ink;
     }
     for (const row of rows) {
+      ctx.strokeStyle = row.node.selected ? highlight : ink;
+      ctx.lineWidth = row.node.selected ? SELECTED_LINE_WIDTH : 1;
       if (row.node.parentId === null) {
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 1;
         drawMainRuler(ctx, viewRef.current, rulerWidth, row.baselineY);
         continue;
       }
-      ctx.strokeStyle = row.node.selected ? highlight : ink;
-      ctx.lineWidth = row.node.selected ? SELECTED_LINE_WIDTH : 1;
       drawSubRuler(ctx, viewRef.current, rulerWidth, { ...row, groupSize: row.node.ratio.m });
     }
     ctx.strokeStyle = ink;
@@ -1334,7 +1332,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     if (removeRulerById(id)) rulerRedoStackRef.current = [];
   };
 
-  /** The selected sub-ruler's marks, or undefined if none is selected. */
+  /** The selected ruler's marks. */
   const selectedRulerRow = () => layoutRef.current.rows.find((row) => row.node.selected);
 
   const borderCommand = (command: Command) => {
@@ -1689,7 +1687,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
    * integrating one, which pastes only the rectangles whose own places are empty, and o the overwriting one, which
    * deletes the rectangles in the way of the pattern's, and t the trimming one, which cuts just the places of the
    * pattern's rectangles out of those in their way; while one is shown,
-   * h and l move it to the previous or next mark of the selected ruler (the main ruler if none is selected), j and k
+   * h and l move it to the previous or next mark of the selected ruler, j and k
    * a lane down or up, v pastes the pattern if the space under it is empty and moves it on by the pattern's width,
    * and z and y undo and redo pastes. Returns whether the command was one of these.
    */
@@ -1895,7 +1893,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     requestDraw();
   };
 
-  /** Moves an edge of the highlighted block along the marks of the selected sub-ruler, onto which it then belongs. */
+  /** Moves an edge of the highlighted block along the marks of the selected ruler, onto which it then belongs. */
   const extensionCommand = (command: Command) => {
     const { blocks, highlightedId } = layoutRef.current;
     if (command.action === 'undo') {
@@ -1935,7 +1933,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     switch (command.action) {
       case 'select': {
         const next = neighbourRuler(rulers, id, command.offset);
-        if (next !== null) setRulers(selectRuler(rulers, next));
+        setRulers(selectRuler(rulers, next));
         return;
       }
       case 'move':
@@ -2371,12 +2369,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         requestDraw();
       },
       enterMode: (mode) => {
-        const { lanes, rulers } = latestRef.current;
+        const { lanes } = latestRef.current;
         if (mode === 'lane') setSelectedLaneId(lanes[0]?.id ?? null);
-        if (mode === 'ruler' && !rulers.some((node) => node.selected)) {
-          const top = neighbourRuler(rulers, null, 0);
-          if (top !== null) setRulers(selectRuler(rulers, top));
-        }
         const row = selectedRulerRow();
         if (mode === 'border' && !bordersRef.current && row) {
           const width = Math.max(0, sizeRef.current.width - layoutRef.current.gutter - RIGHT_GUTTER_PX);

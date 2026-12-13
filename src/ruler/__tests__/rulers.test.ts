@@ -10,6 +10,7 @@ import {
   parseRatio,
   removeRuler,
   selectRuler,
+  withSelection,
   setRatio,
   shiftRuler,
   type OrderedRuler,
@@ -94,19 +95,25 @@ describe('selectRuler', () => {
   rulers = addSubRuler(rulers, 0, 2);
   const selectedIds = (rs: RulerNode[]) => rs.filter((r) => r.selected).map((r) => r.id);
 
-  it('starts with nothing selected', () => {
-    expect(selectedIds(rulers)).toEqual([]);
+  it('starts with the main ruler selected', () => {
+    expect(selectedIds(rulers)).toEqual([0]);
   });
 
-  it('selects exactly one sub-ruler at a time', () => {
+  it('selects exactly one ruler at a time', () => {
     const first = selectRuler(rulers, 1);
     expect(selectedIds(first)).toEqual([1]);
     expect(selectedIds(selectRuler(first, 2))).toEqual([2]);
   });
 
-  it('never selects the main ruler, and keeps the current selection when it is clicked', () => {
-    expect(selectedIds(selectRuler(rulers, 0))).toEqual([]);
-    expect(selectedIds(selectRuler(selectRuler(rulers, 2), 0))).toEqual([2]);
+  it('selects the main ruler like any other', () => {
+    expect(selectedIds(selectRuler(selectRuler(rulers, 2), 0))).toEqual([0]);
+  });
+
+  it('gives rulers without a selection the main ruler selected, and keeps one of several', () => {
+    const none = rulers.map((r) => ({ ...r, selected: false }));
+    expect(selectedIds(withSelection(none))).toEqual([0]);
+    expect(selectedIds(withSelection(rulers.map((r) => ({ ...r, selected: r.id !== 0 }))))).toEqual([1]);
+    expect(withSelection(rulers)).toBe(rulers);
   });
 
   it('keeps the selection when the selected ruler is clicked again', () => {

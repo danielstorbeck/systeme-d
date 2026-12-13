@@ -1,6 +1,6 @@
-import { orderRulers, removeRuler, selectRuler, type RulerNode } from './rulers';
+import { MAIN_RULER_ID, orderRulers, removeRuler, selectRuler, type RulerNode } from './rulers';
 
-/** The sub-rulers in display order, top first; the main ruler is left out since it can't be selected or moved. */
+/** The sub-rulers in display order, top first; the main ruler is left out since it can't be moved or removed. */
 function subRulers(rulers: RulerNode[]): RulerNode[] {
   return orderRulers(rulers)
     .map((ruler) => ruler.node)
@@ -8,13 +8,13 @@ function subRulers(rulers: RulerNode[]): RulerNode[] {
 }
 
 /**
- * The id of the sub-ruler this many places below (positive) or above the given one in display order, or the
- * given id itself if there is none there. Without a given sub-ruler, the top one.
+ * The id of the ruler this many places below (positive) or above the given one in display order, the main ruler at
+ * the top, or the given id itself if there is none there. Without a given ruler, the main ruler.
  */
-export function neighbourRuler(rulers: RulerNode[], id: number | null, offset: number): number | null {
-  const shown = subRulers(rulers);
+export function neighbourRuler(rulers: RulerNode[], id: number | null, offset: number): number {
+  const shown = orderRulers(rulers).map((ruler) => ruler.node);
   const i = shown.findIndex((node) => node.id === id);
-  if (i < 0) return shown[0]?.id ?? null;
+  if (i < 0) return shown[0]?.id ?? MAIN_RULER_ID;
   return shown[i + offset]?.id ?? shown[i].id;
 }
 
@@ -85,8 +85,8 @@ export function restoreRulerTree(rulers: RulerNode[], removal: RulerRemoval): Ru
   return selectRuler([...rulers.slice(0, at), ...nodes, ...rulers.slice(at)], top.id);
 }
 
-/** The ruler to select after a removal: the one that moved up into its place, else the one above. */
-export function rulerAfterRemoval(rulers: RulerNode[], removal: RulerRemoval): number | null {
+/** The ruler to select after a removal: the sub-ruler that moved up into its place, else the one above, else the main ruler. */
+export function rulerAfterRemoval(rulers: RulerNode[], removal: RulerRemoval): number {
   const shown = subRulers(rulers);
-  return (shown[removal.displayIndex] ?? shown[removal.displayIndex - 1])?.id ?? null;
+  return (shown[removal.displayIndex] ?? shown[removal.displayIndex - 1])?.id ?? MAIN_RULER_ID;
 }

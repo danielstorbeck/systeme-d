@@ -17,7 +17,7 @@ export interface RulerNode {
    * period moves the ruler by one of its own intervals, which leaves its marks where they were.
    */
   offset: number;
-  /** At most one ruler is selected; the main ruler never is. */
+  /** Exactly one ruler is selected, the main ruler or a sub-ruler; at first the main ruler. */
   selected: boolean;
 }
 
@@ -43,7 +43,7 @@ export interface OrderedRuler {
 export const MAIN_RULER_ID = 0;
 export const UNIT_RATIO: Ratio = { m: 1, n: 1 };
 export const INITIAL_RULERS: RulerNode[] = [
-  { id: MAIN_RULER_ID, parentId: null, ratio: UNIT_RATIO, offset: 0, selected: false },
+  { id: MAIN_RULER_ID, parentId: null, ratio: UNIT_RATIO, offset: 0, selected: true },
 ];
 
 const RATIO_PATTERN = /^\s*(\d+)\s*:\s*(\d+)\s*$/;
@@ -106,10 +106,21 @@ export function addSubRuler(rulers: RulerNode[], parentId: number, id: number): 
   return [...rulers, { id, parentId, ratio: UNIT_RATIO, offset: 0, selected: false }];
 }
 
+/**
+ * The rulers with exactly one selected: as they are if they have that, else with the first selected one, or the main
+ * ruler if none is (as in projects saved when the main ruler couldn't be selected).
+ */
+export function withSelection(rulers: RulerNode[]): RulerNode[] {
+  const selected = rulers.filter((r) => r.selected);
+  if (selected.length === 1) return rulers;
+  const id = selected[0]?.id ?? MAIN_RULER_ID;
+  return rulers.map((r) => (r.selected === (r.id === id) ? r : { ...r, selected: r.id === id }));
+}
+
 /** Selects the given sub-ruler and deselects all others. Selecting the main ruler does nothing. */
 export function selectRuler(rulers: RulerNode[], id: number): RulerNode[] {
   const target = rulers.find((r) => r.id === id);
-  if (!target || target.parentId === null || target.selected) return rulers;
+  if (!target || target.selected) return rulers;
   return rulers.map((r) => (r.selected === (r.id === id) ? r : { ...r, selected: r.id === id }));
 }
 

@@ -14,14 +14,16 @@ const shown = (list: RulerNode[]) => orderRulers(list).map((r) => r.node.id);
 const selected = (list: RulerNode[]) => list.find((r) => r.selected)?.id;
 
 describe('ruler selection', () => {
-  it('moves through the sub-rulers in display order, never to the main ruler', () => {
+  it('moves through the rulers in display order, the main ruler at the top', () => {
     expect(shown(rulers)).toEqual([0, 1, 3, 4, 2]);
-    expect(neighbourRuler(rulers, null, 0)).toBe(1);
+    expect(neighbourRuler(rulers, null, 0)).toBe(0);
+    expect(neighbourRuler(rulers, 0, 1)).toBe(1);
     expect(neighbourRuler(rulers, 1, 1)).toBe(3);
     expect(neighbourRuler(rulers, 4, 1)).toBe(2);
     expect(neighbourRuler(rulers, 2, 1)).toBe(2);
-    expect(neighbourRuler(rulers, 1, -1)).toBe(1);
-    expect(neighbourRuler(INITIAL_RULERS, null, 1)).toBeNull();
+    expect(neighbourRuler(rulers, 1, -1)).toBe(0);
+    expect(neighbourRuler(rulers, 0, -1)).toBe(0);
+    expect(neighbourRuler(INITIAL_RULERS, 0, 1)).toBe(0);
   });
 });
 
@@ -55,11 +57,11 @@ describe('removing rulers', () => {
     expect(removeRulerTree(rulers, MAIN_RULER_ID)).toBeNull();
   });
 
-  it('selects the ruler above when the bottom one is removed, or none when no sub-ruler is left', () => {
+  it('selects the ruler above when the bottom one is removed, or the main ruler when no sub-ruler is left', () => {
     const bottom = removeRulerTree(rulers, 2)!;
     expect(rulerAfterRemoval(bottom.rulers, bottom.removal)).toBe(4);
     const only = removeRulerTree(addSubRuler(INITIAL_RULERS, 0, 1), 1)!;
-    expect(rulerAfterRemoval(only.rulers, only.removal)).toBeNull();
+    expect(rulerAfterRemoval(only.rulers, only.removal)).toBe(MAIN_RULER_ID);
   });
 
   it('puts a removed tree back at its place and selects it', () => {

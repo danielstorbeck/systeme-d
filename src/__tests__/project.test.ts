@@ -71,6 +71,11 @@ describe('project documents', () => {
     expect(parseProject(serializeProject(doc))).toEqual(doc);
   });
 
+  it('select the main ruler in worksheets saved without a selected ruler', () => {
+    const [parsed] = parseProject(withSheetField('rulers', rulers.map((r) => ({ ...r, selected: false })))).worksheets;
+    expect(parsed.rulers.filter((r) => r.selected).map((r) => r.id)).toEqual([0]);
+  });
+
   it('leave out the end edge’s chain when it is the start edge’s', () => {
     const differing = { ...doc, currentWorksheetId: 1, worksheets: [{ ...sheet, blocks: [{ ...blocks[0], endChainId: 8 }], chains: [...chains, { id: 8, chain: [{ ratio: { m: 3, n: 1 }, offset: 0 }] }] }] };
     const saved = (d: typeof doc) => JSON.parse(serializeProject(d)).worksheets[0].blocks[0];

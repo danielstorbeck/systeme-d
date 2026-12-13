@@ -8,7 +8,7 @@ import { findChain, type PooledChain } from './ruler/chains';
 import { keepOrAttribute } from './ruler/edges';
 import { DEFAULT_VOLUME, isVolume, type Block, type Lane, type StoredLane } from './ruler/lanes';
 import { isSegments } from './ruler/segments';
-import { MAIN_RULER_ID, type Ratio, type RulerNode } from './ruler/rulers';
+import { MAIN_RULER_ID, withSelection, type Ratio, type RulerNode } from './ruler/rulers';
 import { clampView, INITIAL_VIEW, type View } from './ruler/viewport';
 import { emptyWorksheet, type Worksheet } from './ruler/worksheets';
 import { EMPTY_TEMPO, isTempoLane } from './tempo';
@@ -142,7 +142,8 @@ function parseWorksheet(data: unknown, prefix: string): Worksheet {
   return {
     id,
     name,
-    rulers,
+    // Projects saved when the main ruler couldn't be selected may have no ruler selected: then the main ruler is.
+    rulers: withSelection(rulers),
     // Blocks saved before they had a pitch, a text, a lyric or a chord get the defaults.
     ...edgeChains(
       blocks.map(({ chainId, ...block }) => ({

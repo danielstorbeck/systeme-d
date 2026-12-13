@@ -12,7 +12,7 @@ A worksheet is one page of the project. Each worksheet has its own sub-rulers, r
 
 The main ruler runs along the top of the worksheet and measures time in evenly spaced marks. From it you derive sub-rulers, and from those further sub-rulers. Each sub-ruler has a ratio m:n: its marks form m intervals in the space of n intervals of the ruler it is derived from. A 3:2 ruler puts three intervals where its parent has two, which is a triplet. A sub-ruler can also be shifted against its parent, and it gets its own colour.
 
-At most one sub-ruler is selected at a time. The selected ruler is the grid you draw on and resize rectangles with.
+Exactly one ruler is selected at a time, at first the main ruler; click a ruler, or use ruler mode, to select another. The selected ruler is the grid you draw on, resize rectangles with, move borders along and paste onto.
 
 The rulers are the grid for what you place next. Changing a ruler's ratio or shift, or deleting it, moves nothing that was placed with it: rectangles, borders, segment lines and BPM lines stay where they are. Each edge of a rectangle keeps a copy of the ruler it was placed on, so recreating a ruler from a rectangle and pasting it exactly still work after its ruler has changed.
 
