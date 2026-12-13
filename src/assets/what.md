@@ -59,7 +59,7 @@ Two green borders can mark an interval of the worksheet. Playback, looping and p
 
 ## Undo
 
-Everything that is saved in the project can be undone: rectangles, rulers, lanes, segment lines, the BPM lane, worksheets and the BPM. There is one history for the whole project. Press z, or Ctrl+Z outside a text field, in any mode to undo the last change, and y, or Ctrl+Y, to redo it. If the change was made in another worksheet, that worksheet is shown. Undo also puts the highlight back where it was, and the green line of next mode or a paste cursor, if one is shown. One step is what one key, one click or drag, or one visit to a text field changed. Selecting rulers or lanes, choosing rectangles in pattern mode, moving cursors and scrolling are not steps. The history starts afresh when a project is opened or started over, and is not saved.
+Every change to the work can be undone: to rectangles, rulers, lanes, segment lines, the BPM lane, worksheets and the BPM. There is one history for the whole project. Press z, or Ctrl+Z outside a text field, in any mode to undo the last change, and y, or Ctrl+Y, to redo it. If the change was made in another worksheet, that worksheet is shown. Undo also puts the highlight back where it was, and the green line of next mode or a paste cursor, if one is shown. One step is what one key, one click or drag, or one visit to a text field changed. Selecting rulers or lanes, choosing rectangles in pattern mode, moving cursors or borders, scrolling and zooming, and the settings of the tool bar (Loop, Segmentation, BPM lane, placement) are not steps, even though the selected ruler, the borders, the view and the settings are saved. The history starts afresh when a project is opened or started over, and is not saved.
 
 ## Modes
 
