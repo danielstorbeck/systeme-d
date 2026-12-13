@@ -52,7 +52,7 @@ export const MODE_KEYS: Record<Mode, string> = {
 
 /** What each mode is for, in a few words. */
 export const MODE_SUMMARIES: Record<Mode, string> = {
-  depeche: 'the everyday mode; keys work on the highlighted rectangle and the Mark field, and copy and paste rectangles',
+  depeche: 'the everyday mode; keys work on the highlighted rectangle and the Mark field, copy a rectangle, and paste what was copied here or in pattern mode',
   content: 'move between rectangles and set their pitch, chord, X-SAMPA, lyric and drum by typing',
   help: 'show this overview of the keyboard shortcuts (the Help button shows it too)',
   about: 'show what Système D is and who brings it to you',
@@ -182,15 +182,16 @@ const BINDINGS: Record<Mode, Binding[]> = {
     {
       key: 'c',
       command: { action: 'copy' },
-      description: 'copy the highlighted rectangle with its content, its length and the rulers its edges lie on',
+      description:
+        'copy the highlighted rectangle with its content, its length and the rulers its edges lie on, into the clipboard, which c in pattern mode copies into too; it replaces what was copied before, and stays also in other worksheets',
     },
     {
       key: 'p',
       command: { action: 'cursor' },
       description:
-        'show or hide the paste cursor; needs something copied. It starts at the highlighted rectangle, or on the top lane at the left of the view, and h and l move it to its previous or next place. The Placement field (r in pattern mode) says how: Exact keeps every edge on a line of its own ruler, so the cursor only stops where all edges land on their lines; Free stops on the lines of the selected ruler and keeps the lengths, an edge off its ruler taking another ruler with a line there; Quantized moves every edge to the nearest line of the selected ruler, dropping rectangles whose edges meet; Scaled stretches or squeezes the copy so that the ruler of the start of its leftmost rectangle becomes the selected ruler',
+        'show or hide the paste cursor; needs something copied, a rectangle here or a pattern in pattern mode. It starts at the highlighted rectangle, on its lane (or as far down as the copy fits), or on the top lane at the left of the view; h and l move it to its previous or next place, j and k a lane down or up. It is green where the space is empty and red where a rectangle is in the way. The Placement field (r in pattern mode) says how: Exact keeps every edge on a line of its own ruler, so the cursor only stops where all edges land on their lines; Free stops on the lines of the selected ruler and keeps the lengths, an edge off its ruler taking another ruler with a line there; Quantized moves every edge to the nearest line of the selected ruler, dropping rectangles whose edges meet; Scaled stretches or squeezes the copy so that the ruler of the start of its leftmost rectangle becomes the selected ruler',
     },
-    { key: 'v', command: { action: 'paste' }, description: 'paste the copy where the paste cursor is, if the place is free (green); a copy that quantizing drops is outlined faintly and cannot be pasted' },
+    { key: 'v', command: { action: 'paste' }, description: 'paste the copy where the paste cursor is, if its space is empty (green), like p and v in pattern mode; rectangles that quantizing drops are outlined faintly and not pasted. The cursor then moves on to its first place after the pasted copy' },
   ],
   content: [
     { key: 'h', command: { action: 'highlight', direction: 'left' }, description: 'highlight the rectangle to the left on the same lane' },
@@ -282,7 +283,7 @@ const BINDINGS: Record<Mode, Binding[]> = {
       key: 'c',
       command: { action: 'copy' },
       description:
-        'copy the chosen rectangles as a pattern, as wide as between the borders. It stays as it was copied, whatever happens to the lanes and rectangles afterwards, until another pattern is copied, also after leaving pattern mode',
+        'copy the chosen rectangles as a pattern, as wide as between the borders, into the clipboard, which c in depeche mode copies into too. It stays as it was copied, whatever happens to the lanes and rectangles afterwards, until something else is copied, also after leaving pattern mode and in other worksheets',
     },
     {
       key: 'x',
@@ -293,7 +294,7 @@ const BINDINGS: Record<Mode, Binding[]> = {
       key: 'p',
       command: { action: 'cursor' },
       description:
-        'show or hide the paste cursor; needs a copied pattern. It is as wide as the pattern (scaled in Scaled placement) and covers as many lanes as it, at its first place right of the right border (or of the rightmost rectangle without borders), on the lanes the pattern was copied from. It is green where the space is empty and red where a rectangle is in the way; rectangles that quantizing drops are outlined faintly. While another kind of paste cursor (i, o or t) is shown, switch to this one. The Placement field (r in pattern mode) says how: Exact keeps every edge on a line of its own ruler, so the cursor only stops where all edges land on their lines; Free stops on the lines of the selected ruler and keeps the lengths, an edge off its ruler taking another ruler with a line there; Quantized moves every edge to the nearest line of the selected ruler, dropping rectangles whose edges meet; Scaled stretches or squeezes the copy so that the ruler of the start of its leftmost rectangle becomes the selected ruler',
+        'show or hide the paste cursor; needs something copied, a pattern here or a rectangle in depeche mode. It is as wide as the pattern (scaled in Scaled placement) and covers as many lanes as it, at its first place right of the right border (or of the rightmost rectangle without borders), on the lanes the pattern was copied from. It is green where the space is empty and red where a rectangle is in the way; rectangles that quantizing drops are outlined faintly. While another kind of paste cursor (i, o or t) is shown, switch to this one. The Placement field (r in pattern mode) says how: Exact keeps every edge on a line of its own ruler, so the cursor only stops where all edges land on their lines; Free stops on the lines of the selected ruler and keeps the lengths, an edge off its ruler taking another ruler with a line there; Quantized moves every edge to the nearest line of the selected ruler, dropping rectangles whose edges meet; Scaled stretches or squeezes the copy so that the ruler of the start of its leftmost rectangle becomes the selected ruler',
     },
     {
       key: 'i',

@@ -42,7 +42,7 @@ A rectangle is one sound in a lane. Each of its two edges sits on a mark of a ru
 
 One rectangle at a time can be highlighted. The fields in the Rectangles row of the tool bar show and change the highlighted rectangle.
 
-When you paste a copied rectangle or pattern, the placement in the Rectangles row decides where its edges go. Press r in pattern mode to switch placements.
+There is one clipboard: c in depeche mode copies the highlighted rectangle into it, and c or x in pattern mode the chosen rectangles, as a pattern. Whatever was copied last can be pasted in either mode, also in another worksheet; pattern mode can also integrate it, overwrite with it or trim with it. When you paste, the placement in the Rectangles row decides where the edges go. Press r in pattern mode to switch placements.
 
 - **Exact**, the default: every edge stays on its own ruler. The paste cursor only stops where that is possible, so the pasted copy sounds exactly like the original.
 - **Free**: the cursor moves along the selected ruler and lengths stay the same. An edge that lands off its ruler's marks moves to the coarsest ruler that has a mark there.

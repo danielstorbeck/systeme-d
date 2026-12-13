@@ -249,15 +249,14 @@ type NextAnchor = { blockId: number } | { laneId: number; x: number; chain: Rule
 
 /**
  * What was on screen when a change began, which undo and redo put back with the work: the highlight, the selected
- * lane, pattern mode's choice, and where next mode's green line and the paste cursors were, if they are shown.
+ * lane, pattern mode's choice, and where next mode's green line and the paste cursor were, if they are shown.
  */
 interface Screen {
   highlightedId: number | null;
   selectedLaneId: number | null;
   patternSelection: Set<number>;
   next: NextAnchor | null;
-  pasteCursor: { laneId: number; x: number } | null;
-  patternPaste: PasteCursor | null;
+  paste: PasteCursor | null;
 }
 
 /** The work as the undo history keeps it: what is saved of the workspace, with the project's BPM. */
@@ -401,26 +400,6 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     rulers: layoutRef.current.rows.map((row) => row.node),
     selected: selectedChain() ?? [],
   });
-  // What c copied stays until something else is copied: a pattern of one rectangle, which the paste cursor places
-  // like pattern mode's, with the current placement.
-  const copiedRef = useRef<Pattern | null>(null);
-  const pasteCursorRef = useRef<{ laneId: number; x: number } | null>(null);
-  /**
-   * Where the paste cursor puts the copy, with whether its place is free; undefined while it is hidden. A copy that
-   * quantizing drops shows where it would be and is never free.
-   */
-  const pasteCursorSpan = () => {
-    const cursor = pasteCursorRef.current;
-    const copied = copiedRef.current;
-    if (!cursor || !copied) return undefined;
-    const { laneRows, blocks } = layoutRef.current;
-    const laneRow = laneRows.find((row) => row.lane.id === cursor.laneId);
-    if (!laneRow) return undefined;
-    const [placed] = placeRectangles(copied, [cursor.laneId], { top: 0, x: cursor.x }, placementContext());
-    if (!placed) return undefined;
-    const span = { start: placed.start, end: placed.end };
-    return { laneRow, placed, span, free: !placed.dropped && isFree(blocks, cursor.laneId, span) };
-  };
   /**
    * Next mode's green line: at the right end of a block, or at x after an empty space; the digits typed for the
    * length of what comes next; and whether the block just put there is still having its pitch set (the line then
@@ -454,8 +433,11 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
    * pruned to the rectangles between the borders when it is entered again.
    */
   const patternRef = useRef<{ cursor: PatternCursor | null; selection: Set<number> }>({ cursor: null, selection: new Set() });
-  /** The pattern copied with c; it stays until another one is copied. */
-  const copiedPatternRef = useRef<Pattern | null>(null);
+  /**
+   * The clipboard: what c copied last, in depeche mode a rectangle, in pattern mode the chosen rectangles, both as a
+   * pattern. It stays until something else is copied, also in other worksheets.
+   */
+  const clipboardRef = useRef<Pattern | null>(null);
   /** Until this time (performance.now()), the rectangles just copied flash. */
   const patternFlashUntilRef = useRef(0);
   /**
@@ -476,13 +458,13 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     state.cursor = cursor;
     return { laneIds, range, candidates, cursor };
   };
-  /** Pattern mode's paste cursor, shown with p; null while hidden. */
-  const patternPasteRef = useRef<PasteCursor | null>(null);
+  /** The paste cursor of depeche and pattern mode, shown with p; null while hidden. */
+  const pasteRef = useRef<PasteCursor | null>(null);
   /**
    * The kind of paste cursor: shown with p it pastes the whole pattern into empty space; with i it integrates, pasting
    * the pattern's rectangles whose own places are empty; with o it overwrites, deleting the rectangles in their way.
    */
-  const patternPasteKindRef = useRef<PasteKind>('whole');
+  const pasteKindRef = useRef<PasteKind>('whole');
   /**
    * The lanes under the paste cursor, whether the space there is empty, and the rectangles it would put, each with
    * whether its own place is empty, those of them pasting puts, the blocks overwriting would delete, and the blocks
@@ -490,16 +472,16 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
    * free if any rectangle can be put, and only those are; while overwriting or trimming, it always is, and all of
    * them are.
    */
-  const patternPastePlace = () => {
-    const cursor = patternPasteRef.current;
-    const pattern = copiedPatternRef.current;
+  const pasteCursorPlace = () => {
+    const cursor = pasteRef.current;
+    const pattern = clipboardRef.current;
     if (!cursor || !pattern) return undefined;
     const { laneRows, blocks } = layoutRef.current;
     const laneIds = laneRows.map((row) => row.lane.id);
     const lanes = pasteLanes(pattern, laneIds, cursor);
     if (!lanes) return undefined;
     const rows = laneRows.filter((row) => lanes.includes(row.lane.id));
-    const kind = patternPasteKindRef.current;
+    const kind = pasteKindRef.current;
     const context = placementContext();
     const rectangles =
       kind === 'integrate' || kind === 'trim'
@@ -870,20 +852,20 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       }
     }
 
-    // The paste cursor shades a free place green and a place over blocks red.
-    // So does next mode's cursor, showing the length typed after the green line.
-    for (const place of [pasteCursorSpan(), nextCursor()]) {
-      if (!place) continue;
+    // Next mode's cursor, showing the length typed after the green line, shades a free place green and a place over
+    // blocks red.
+    const place = nextCursor();
+    if (place) {
       ctx.fillStyle = style.getPropertyValue(place.free ? '--paste-free-fill' : '--paste-taken-fill').trim() || 'transparent';
       ctx.strokeStyle = style.getPropertyValue(place.free ? '--border-line' : '--cursor').trim() || ink;
       ctx.lineWidth = SELECTED_LINE_WIDTH;
       drawBlock(ctx, viewRef.current, place.laneRow.top, LANE_HEIGHT_PX, place.span.start, place.span.end, '', ink);
     }
-    // Pattern mode's paste cursor covers the pattern's lanes over its width, green if empty, red if not; the
+    // The paste cursor covers the copy's lanes over its width, green if empty, red if not; the
     // rectangles it would put are outlined in it. The integrating and overwriting ones are only outlined, dashed,
     // and colour each rectangle instead: green where it goes, red where it overlaps a rectangle, which when
     // overwriting is the existing rectangle, as that is deleted.
-    const pastePlace = patternPastePlace();
+    const pastePlace = pasteCursorPlace();
     if (pastePlace) {
       const { rows, free, kind, rectangles, overwritten, dropped, box } = pastePlace;
       const integrate = kind !== 'whole';
@@ -1148,9 +1130,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     patternRef.current = { cursor: null, selection: session.patternSelection };
     // What only lasts while in a mode starts afresh.
     setFocusRatioId(null);
-    pasteCursorRef.current = null;
     nextRef.current = null;
-    patternPasteRef.current = null;
+    pasteRef.current = null;
     requestDraw();
   };
 
@@ -1351,68 +1332,38 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     requestDraw();
   };
 
-  /** Moves the paste cursor to its previous or next place (see cursorGrid), or to the lane below or above. */
-  const movePasteCursor = (direction: Direction) => {
-    const cursor = pasteCursorRef.current;
-    if (!cursor) return;
-    if (direction === 'up' || direction === 'down') {
-      const laneId = neighbourLane(latestRef.current.lanes, cursor.laneId, direction === 'down' ? 1 : -1);
-      if (laneId !== null) pasteCursorRef.current = { ...cursor, laneId };
-    } else {
-      const copied = copiedRef.current;
-      if (!copied) return;
-      const x = neighbourMark(cursorGrid(copied, placementContext()), cursor.x, direction === 'left' ? -1 : 1);
-      if (x === undefined) return;
-      pasteCursorRef.current = { ...cursor, x };
-      scrollIntoView(x);
+  /** Puts a copy into the clipboard; a paste cursor already shown takes its size, on lanes that are there. */
+  const takeClipboard = (pattern: Pattern, laneIds: number[]) => {
+    clipboardRef.current = pattern;
+    const paste = pasteRef.current;
+    if (paste) {
+      pasteRef.current =
+        laneIds.length >= pattern.lanes
+          ? { ...shiftPasteCursor(paste, pattern, laneIds.length, 0), x: firstCursorX(pattern, placementContext(), paste.x) }
+          : null;
     }
     requestDraw();
   };
 
   /**
-   * Copies, shows the paste cursor and pastes; or moves the highlight to the
-   * neighbouring block, scrolling it into view if it starts outside it. With nothing highlighted, the highlight
-   * goes to the block in view nearest the middle of the view instead. While the paste cursor is shown, it moves
-   * instead of the highlight.
+   * Copies the highlighted rectangle, shows the paste cursor and pastes, like pattern mode with its plain paste cursor;
+   * or moves the highlight to the neighbouring block, scrolling it into view if it starts outside it. With nothing
+   * highlighted, the highlight goes to the block in view nearest the middle of the view instead. While the paste
+   * cursor is shown, it moves instead of the highlight.
    */
   const depecheCommand = (command: Command) => {
+    const { blocks, highlightedId, laneRows } = layoutRef.current;
+    const laneIds = laneRows.map((row) => row.lane.id);
+    const block = blocks.find((b) => b.id === highlightedId);
     if (command.action === 'copy') {
-      const { blocks, highlightedId } = layoutRef.current;
-      const block = blocks.find((b) => b.id === highlightedId);
-      const copied = block && copyPattern([block], new Set([block.id]), [block.laneId], chainsRef.current, block);
-      if (!copied) return;
-      copiedRef.current = copied;
-      // A paste cursor already shown moves to a place for the new copy.
-      const cursor = pasteCursorRef.current;
-      if (cursor) pasteCursorRef.current = { ...cursor, x: firstCursorX(copied, placementContext(), cursor.x) };
-      requestDraw();
+      const copied = block && copyPattern([block], new Set([block.id]), laneIds, chainsRef.current, block);
+      if (copied) takeClipboard(copied, laneIds);
       return;
     }
-    if (command.action === 'cursor') {
-      // The cursor starts on the highlighted block, or on the top lane at the left of the view.
-      if (pasteCursorRef.current) {
-        pasteCursorRef.current = null;
-      } else if (copiedRef.current) {
-        const { blocks, highlightedId, laneRows } = layoutRef.current;
-        const block = blocks.find((b) => b.id === highlightedId);
-        const laneId = block?.laneId ?? laneRows[0]?.lane.id;
-        const x = firstCursorX(copiedRef.current, placementContext(), block?.start ?? toWorld(viewRef.current, 0));
-        if (laneId !== undefined) pasteCursorRef.current = { laneId, x };
-      }
-      requestDraw();
-      return;
-    }
-    if (command.action === 'paste') {
-      const place = pasteCursorSpan();
-      if (!place?.free) return;
-      const { placed } = place;
-      const content = { pitch: placed.pitch, text: placed.text, lyric: placed.lyric, chord: [...placed.chord] };
-      addBlock(place.laneRow.lane.id, place.span, placed.startChain, placed.endChain, content);
-      return;
-    }
-    if (command.action !== 'highlight') return;
-    if (pasteCursorRef.current) movePasteCursor(command.direction);
-    else moveHighlight(command.direction);
+    // The paste cursor starts at the highlighted block, or on the top lane at the left of the view.
+    const origin = { x: block?.start ?? toWorld(viewRef.current, 0), top: block ? laneIds.indexOf(block.laneId) : 0 };
+    if (pasteCommand(command, laneIds, origin)) return;
+    if (command.action === 'highlight') moveHighlight(command.direction);
   };
 
   /**
@@ -1543,29 +1494,36 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   };
 
   /**
-   * Pattern mode's pasting: p shows the paste cursor right of the right border, or hides it, and i likewise the
+   * Pasting in depeche and pattern mode: p shows the paste cursor, or hides it, and in pattern mode i likewise the
    * integrating one, which pastes only the rectangles whose own places are empty, and o the overwriting one, which
    * deletes the rectangles in the way of the pattern's, and t the trimming one, which cuts just the places of the
    * pattern's rectangles out of those in their way; while one is shown,
    * h and l move it to the previous or next mark of the selected ruler, j and k
    * a lane down or up, v pastes the pattern if the space under it is empty and moves it on by the pattern's width.
-   * Returns whether the command was one of these.
+   * The cursor starts at its first place at or right of the origin's x: on the origin's lane (as far down as the copy
+   * fits), or without one on the lanes the copy came from. Returns whether the command was one of these.
    */
-  const patternPasteCommand = (command: Command, laneIds: number[], rightBorder: number): boolean => {
-    const pattern = copiedPatternRef.current;
-    const cursor = patternPasteRef.current;
+  const pasteCommand = (command: Command, laneIds: number[], origin: { x: number; top?: number }): boolean => {
+    const pattern = clipboardRef.current;
+    const cursor = pasteRef.current;
     const kind = PASTE_KINDS[command.action];
     if (kind) {
       // p, i and o each show or hide their own kind of paste cursor; while another kind is shown, they switch to theirs.
-      const switching = cursor && patternPasteKindRef.current !== kind;
-      patternPasteKindRef.current = kind;
+      const switching = cursor && pasteKindRef.current !== kind;
+      pasteKindRef.current = kind;
       if (switching) {
         // The cursor stays where it is.
-      } else if (cursor) patternPasteRef.current = null;
+      } else if (cursor) pasteRef.current = null;
       else if (pattern) {
         const context = placementContext();
-        const start = startPasteCursor(pattern, laneIds.length, firstCursorX(pattern, context, rightBorder));
-        patternPasteRef.current = start ?? null;
+        const x = firstCursorX(pattern, context, origin.x);
+        const start =
+          origin.top === undefined
+            ? startPasteCursor(pattern, laneIds.length, x)
+            : laneIds.length >= pattern.lanes
+              ? { top: Math.max(0, Math.min(origin.top, laneIds.length - pattern.lanes)), x }
+              : undefined;
+        pasteRef.current = start ?? null;
         if (start) {
           const box = pasteBox(pattern, context, start.x);
           showPlace(box.start, box.end);
@@ -1576,7 +1534,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     }
     if (!cursor || !pattern) return command.action === 'paste';
     const moveTo = (next: PasteCursor) => {
-      patternPasteRef.current = next;
+      pasteRef.current = next;
       const box = pasteBox(pattern, placementContext(), next.x);
       showPlace(box.start, box.end);
       requestDraw();
@@ -1592,7 +1550,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         return true;
       }
       case 'paste': {
-        const place = patternPastePlace();
+        const place = pasteCursorPlace();
         if (!place?.free) return true;
         // Overwriting first deletes the blocks in the way; trimming takes them out too and puts back the pieces left
         // of them, as new blocks with the same content and ruler, which go with the paste for undo.
@@ -1637,7 +1595,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   const patternCommand = (command: Command) => {
     const { laneIds, range, candidates, cursor } = patternChoice();
     const state = patternRef.current;
-    if (patternPasteCommand(command, laneIds, range?.end ?? FIRST_MARK)) return;
+    if (pasteCommand(command, laneIds, { x: range?.end ?? FIRST_MARK })) return;
     if (command.action === 'highlight') {
       const view = viewRef.current;
       const moved = cursor
@@ -1661,15 +1619,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     } else if (command.action === 'copy' || command.action === 'cut') {
       const pattern = range && copyPattern(candidates, state.selection, laneIds, chainsRef.current, range);
       if (!pattern) return;
-      copiedPatternRef.current = pattern;
-      // A paste cursor already shown takes the size of the new pattern, on lanes that are there.
-      const paste = patternPasteRef.current;
-      if (paste) {
-        patternPasteRef.current =
-          laneIds.length >= pattern.lanes
-            ? { ...shiftPasteCursor(paste, pattern, laneIds.length, 0), x: firstCursorX(pattern, placementContext(), paste.x) }
-            : null;
-      }
+      takeClipboard(pattern, laneIds);
       if (command.action === 'cut') {
         // The chosen rectangles go, and with them the choice.
         removeBlocks(candidates.filter((b) => state.selection.has(b.id)).map((b) => b.id));
@@ -1897,12 +1847,9 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   // A paste cursor shown when the placement changes moves to a place of the new placement.
   useEffect(() => {
     const context = placementContext();
-    const paste = patternPasteRef.current;
-    const pattern = copiedPatternRef.current;
-    if (paste && pattern) patternPasteRef.current = { ...paste, x: firstCursorX(pattern, context, paste.x) };
-    const single = pasteCursorRef.current;
-    const copied = copiedRef.current;
-    if (single && copied) pasteCursorRef.current = { ...single, x: firstCursorX(copied, context, single.x) };
+    const paste = pasteRef.current;
+    const pattern = clipboardRef.current;
+    if (paste && pattern) pasteRef.current = { ...paste, x: firstCursorX(pattern, context, paste.x) };
     requestDraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placement]);
@@ -1967,8 +1914,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     selectedLaneId: selectedLaneIdRef.current,
     patternSelection: patternRef.current.selection,
     next: nextRef.current?.anchor ?? null,
-    pasteCursor: pasteCursorRef.current,
-    patternPaste: patternPasteRef.current,
+    paste: pasteRef.current,
   });
 
   // Each input of the user starts a new step of the undo history; typing in a text field is one step until it is left.
@@ -2066,17 +2012,11 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       const x = anchor && ('x' in anchor ? anchor.x : sheet.blocks.find((b) => b.id === anchor.blockId)?.end);
       if (x !== undefined && x !== null) scrollIntoView(x);
     }
-    if (pasteCursorRef.current && ui.pasteCursor && laneIds.has(ui.pasteCursor.laneId)) {
-      pasteCursorRef.current = ui.pasteCursor;
-      scrollIntoView(ui.pasteCursor.x);
-    }
-    if (patternPasteRef.current && ui.patternPaste) {
-      patternPasteRef.current = ui.patternPaste;
-      const pattern = copiedPatternRef.current;
-      if (pattern) {
-        const box = pasteBox(pattern, placementContext(), ui.patternPaste.x);
-        showPlace(box.start, box.end);
-      }
+    const pattern = clipboardRef.current;
+    if (pasteRef.current && ui.paste && pattern && ui.paste.top + pattern.lanes <= state.lanes.length) {
+      pasteRef.current = ui.paste;
+      const box = pasteBox(pattern, placementContext(), ui.paste.x);
+      showPlace(box.start, box.end);
     }
     requestDraw();
   };
@@ -2159,8 +2099,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       },
       leaveMode: (mode) => {
         if (mode === 'content') stopAudition();
-        if (mode === 'depeche' && pasteCursorRef.current) {
-          pasteCursorRef.current = null;
+        if (mode === 'depeche' && pasteRef.current) {
+          pasteRef.current = null;
           requestDraw();
         }
         if (mode === 'transport' && playheadRef.current !== null) {
@@ -2173,7 +2113,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         }
         // The chosen blocks and the copied pattern stay; the paste cursor goes.
         if (mode === 'pattern') {
-          patternPasteRef.current = null;
+          pasteRef.current = null;
           requestDraw();
         }
       },
