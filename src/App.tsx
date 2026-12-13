@@ -144,7 +144,11 @@ export function App() {
   const save = () => {
     const workspace = workspaceRef.current;
     const name = cleanProjectName(projectName);
-    if (!workspace || name === null) return;
+    if (!workspace) return;
+    if (name === null) {
+      showWarning('The project needs a name to be saved: type one in the Name field.');
+      return;
+    }
     download(projectFileName(name, new Date()), toDocument(name, workspace.getState(), bpm, settings));
   };
 

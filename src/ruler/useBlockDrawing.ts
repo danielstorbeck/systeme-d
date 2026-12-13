@@ -10,6 +10,8 @@ interface BlockDrawingOptions {
   selectedGrid: () => Grid | undefined;
   blocks: () => Block[];
   onCreate: (laneId: number, span: { start: number; end: number }) => number;
+  /** A click (a press and release without dragging) in a lane where no block fits under the pointer. */
+  onRefuse: () => void;
   onResize: (id: number, span: { start: number; end: number }) => void;
   /** Called when an existing block is left-clicked or the wheel is rolled over it. */
   onHighlight: (id: number) => void;
@@ -22,6 +24,8 @@ interface BlockDrawingOptions {
   onWheelOver: (id: number) => void;
 }
 
+/** A press and release closer than this (in px) is a click, not a drag. */
+const CLICK_SLOP_PX = 4;
 /** Wheel distance in px for one semitone; one notch of a mouse wheel is usually 100 px. */
 const WHEEL_PX_PER_SEMITONE = 100;
 /** Wheel distance of one line, for browsers that report the wheel in lines. */
@@ -49,6 +53,8 @@ export function useBlockDrawing(targetRef: RefObject<HTMLElement>, options: Bloc
     } | null = null;
     /** The pointer holding down a block, which sounds until it is released. */
     let pressing: number | null = null;
+    /** A press where no block fits, with where it went down: released there, it was a click and is refused. */
+    let refused: { pointerId: number; x: number; y: number } | null = null;
 
     const localPosition = (e: MouseEvent) => {
       const rect = target.getBoundingClientRect();
@@ -76,7 +82,10 @@ export function useBlockDrawing(targetRef: RefObject<HTMLElement>, options: Bloc
       if (!grid) return;
       const anchor = intervalIndex(grid, hit.worldX);
       const free = freeIntervals(grid, blocks().filter((b) => b.laneId === hit.laneId), anchor);
-      if (!free) return;
+      if (!free) {
+        refused = { pointerId: e.pointerId, x, y };
+        return;
+      }
 
       e.stopPropagation();
       const blockId = onCreate(hit.laneId, blockSpan(grid, anchor, anchor, free));
@@ -93,6 +102,11 @@ export function useBlockDrawing(targetRef: RefObject<HTMLElement>, options: Bloc
 
     const onPointerUp = (e: PointerEvent) => {
       if (drawing && e.pointerId === drawing.pointerId) drawing = null;
+      if (refused && e.pointerId === refused.pointerId) {
+        const { x, y } = localPosition(e);
+        if (Math.hypot(x - refused.x, y - refused.y) < CLICK_SLOP_PX) optionsRef.current.onRefuse();
+        refused = null;
+      }
       if (e.pointerId === pressing) {
         pressing = null;
         optionsRef.current.onPressEnd();

@@ -302,6 +302,8 @@ const TEMPO_FONT = '12px system-ui, sans-serif';
 const OWN_TEMPO_FONT = '600 12px system-ui, sans-serif';
 /** The field for a segment's speed is at least this wide, even over a narrow segment. */
 const TEMPO_INPUT_MIN_WIDTH_PX = 56;
+const NOTHING_HIGHLIGHTED = 'No rectangle is highlighted: click one, or press h, j, k or l in depeche mode.';
+const NO_LANES = 'There are no lanes: create one with n in lane mode.';
 const NOTHING_COPIED = 'Nothing has been copied yet: copy a rectangle with c in depeche mode, or a pattern with c in pattern mode.';
 /** A segment's length is only shown if it fits between its lines with this much room on either side. */
 const SEGMENT_LABEL_PADDING_PX = 3;
@@ -1007,7 +1009,14 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         end: () => playbackEnd(latestRef.current.blocks),
       };
       const end = regionEnd();
-      if (end === undefined || fromMark >= end) return false;
+      if (end === undefined || fromMark >= end) {
+        showWarning(
+          end === undefined
+            ? 'There is nothing to play: no lane of this worksheet has any rectangles.'
+            : 'There is nothing to play from there: it is at or after the end, the right border or the end of the last rectangle.',
+        );
+        return false;
+      }
       playheadRef.current = null;
       // A block played with i in content mode makes way for the playback.
       stopAudition();
@@ -1254,10 +1263,12 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       case 'select':
         return setSelectedLaneId(neighbourLane(lanes, id, command.offset));
       case 'move':
-        if (id !== null) setLanes((current) => moveLane(current, id, command.offset));
+        if (id === null) showWarning(NO_LANES);
+        else setLanes((current) => moveLane(current, id, command.offset));
         return;
       case 'remove':
-        if (id !== null) removeLaneById(id);
+        if (id === null) showWarning(NO_LANES);
+        else removeLaneById(id);
         return;
     }
   };
@@ -1386,6 +1397,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     if (command.action === 'copy') {
       const copied = block && copyPattern([block], new Set([block.id]), laneIds, chainsRef.current, block);
       if (copied) takeClipboard(copied, laneIds);
+      else showWarning(NOTHING_HIGHLIGHTED);
       return;
     }
     // The paste cursor starts at the highlighted block, or on the top lane at the left of the view.
@@ -1424,7 +1436,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     // i sounds the highlighted block until o, like holding it down with the mouse, but only while nothing plays.
     if (command.action === 'listen') {
       const id = layoutRef.current.highlightedId;
-      if (id === null || playbackRef.current) return;
+      if (id === null) return showWarning(NOTHING_HIGHLIGHTED);
+      if (playbackRef.current) return showWarning('A rectangle cannot be heard on its own while playback runs.');
       window.clearTimeout(auditionRef.current?.wheelTimer);
       auditionRef.current = { blockId: id, pressed: false, wheelTimer: 0 };
       soundBlock(id);
@@ -1446,7 +1459,11 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
    */
   const nextCommand = (command: Command): number | undefined => {
     const next = nextRef.current;
-    if (!next || next.editing) return undefined;
+    if (next?.editing) return undefined;
+    if (!next) {
+      showWarning('There is no green line: highlight a rectangle to start after it.');
+      return undefined;
+    }
     if (command.action === 'line') {
       const line = nextLine();
       if (!line) return undefined;
@@ -1469,7 +1486,14 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       next.digits = '';
     } else if (command.action === 'space' || command.action === 'rectangle') {
       const place = nextCursor();
-      if (!place?.free) return undefined;
+      if (!place?.free) {
+        showWarning(
+          place
+            ? 'The space after the green line is taken: type a shorter length, or move the line with h, j, k or l.'
+            : 'Type a length first: the number of intervals of the selected ruler.',
+        );
+        return undefined;
+      }
       const laneId = place.laneRow.lane.id;
       const { blocks } = layoutRef.current;
       let blockId: number | undefined;
@@ -1659,7 +1683,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       state.selection = next;
     } else if (command.action === 'copy' || command.action === 'cut') {
       const pattern = range && copyPattern(candidates, state.selection, laneIds, chainsRef.current, range);
-      if (!pattern) return;
+      if (!pattern) return showWarning('No rectangles are chosen: choose them with a, s or d first.');
       takeClipboard(pattern, laneIds);
       if (command.action === 'cut') {
         // The chosen rectangles go, and with them the choice.
@@ -1679,10 +1703,12 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   const extensionCommand = (command: Command) => {
     const { blocks, highlightedId } = layoutRef.current;
     const row = selectedRulerRow();
-    if (command.action !== 'resize' || !row || highlightedId === null) return;
+    if (command.action !== 'resize' || !row) return;
+    if (highlightedId === null) return showWarning(NOTHING_HIGHLIGHTED);
     const block = blocks.find((b) => b.id === highlightedId);
     const span = resizeBlock(blocks, highlightedId, row, command.side, command.offset);
     const chain = selectedChain();
+    if (block && !span) return showWarning('The edge cannot go there: the rectangle would overlap its neighbour or have no length.');
     if (!block || !span || !chain) return;
     // The moved edge now lies on a line of the selected ruler.
     const chainId = poolChain(chain);
@@ -1703,7 +1729,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
         if (id !== null) setRulers(moveRuler(rulers, id, command.offset));
         return;
       case 'remove':
-        if (id !== null) removeRulerById(id);
+        if (id === MAIN_RULER_ID) showWarning('The main ruler cannot be deleted.');
+        else if (id !== null) removeRulerById(id);
         return;
       case 'derive': {
         const child = nextIdRef.current++;
@@ -1764,8 +1791,12 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     };
     const onKeyDown = (e: KeyboardEvent) => {
       const { blocks, laneRows, highlightedId } = layoutRef.current;
-      if (highlightedId === null || modeRef.current !== 'depeche' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (modeRef.current !== 'depeche' || e.ctrlKey || e.metaKey || e.altKey) return;
       if ((e.target as Element).closest?.('input, textarea, select')) return;
+      if (highlightedId === null) {
+        if ('dDrR'.includes(e.key) && e.key.length === 1) showWarning(NOTHING_HIGHLIGHTED);
+        return;
+      }
       if (e.key === 'd' || e.key === 'D') {
         e.preventDefault();
         deleteHighlightedBlock();
@@ -1916,6 +1947,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       return chain && chainGrid(chain);
     },
     blocks: () => layoutRef.current.blocks,
+    onRefuse: () => showWarning('No rectangle fits here: the interval of the selected ruler under the pointer is partly taken.'),
     onCreate: (laneId, span) => {
       const drums = latestRef.current.lanes.find((lane) => lane.id === laneId)?.sound === 'drums';
       const chain = selectedChain()!;
@@ -2071,7 +2103,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   /** Undoes the last change to the work, wherever it was made. */
   const undoChange = () => {
     const result = historyRef.current && undo(historyRef.current, currentScreen(), keyOfWork);
-    if (!result) return;
+    if (!result) return showWarning('There is nothing to undo.');
     historyRef.current = result.history;
     restoreWork(result.step);
   };
@@ -2079,7 +2111,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
   /** Redoes the last change undone. */
   const redoChange = () => {
     const result = historyRef.current && redo(historyRef.current, currentScreen(), keyOfWork);
-    if (!result) return;
+    if (!result) return showWarning('There is nothing to redo.');
     historyRef.current = result.history;
     restoreWork(result.step);
   };
