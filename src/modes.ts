@@ -391,7 +391,7 @@ const BINDINGS: Record<Mode, Binding[]> = {
       command: { action: 'goSheet' },
       description: 'show the list of worksheets: j and k move the selection, Enter goes to the selected worksheet, Esc closes the list',
     },
-    { key: 'd', command: { action: 'deleteSheet' }, description: 'delete the worksheet, after asking; the last one cannot be deleted' },
+    { key: 'd', command: { action: 'deleteSheet' }, description: 'delete the worksheet; z brings it back. The last one cannot be deleted' },
   ],
 };
 

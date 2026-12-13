@@ -181,7 +181,7 @@ export function App() {
     else if (command.action === 'goSheet') setPickerOpen(true);
     else if (command.action === 'deleteSheet') {
       if (worksheets.length <= 1) window.alert('The last worksheet cannot be deleted.');
-      else if (window.confirm(`Delete the worksheet "${sheetName}"? z undoes it.`)) workspace.deleteWorksheet();
+      else workspace.deleteWorksheet();
     }
   };
 
