@@ -259,6 +259,17 @@ input.ratio-label:focus {
   border-radius: 4px;
 }
 
+/* A warning swaps the colours of the help text and its background. */
+.toolbar-help.warning {
+  background: var(--help-text);
+  border-color: var(--help-text);
+}
+
+.toolbar-help.warning .hint {
+  color: var(--bg);
+  white-space: pre-line;
+}
+
 .toolbar-field {
   display: flex;
   align-items: center;

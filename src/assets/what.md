@@ -64,3 +64,5 @@ Every change to the work can be undone: to rectangles, rulers, lanes, segment li
 ## Modes
 
 Modes decide what the keys do. You switch modes by typing "m" and then the mode's key, for example "m h" for the overview of all keys. The current mode is always shown in the Mode field of the tool bar.
+
+The help window in the lower right corner explains whatever the mouse pointer is over. When something can't be done, for example deleting the last worksheet, pasting where the space is taken, or setting a segment line while a ruler without a lighter background is selected, it shows why, in inverted colours. The warning stays until the pointer moves onto something else that has an explanation.

@@ -160,7 +160,7 @@ export function Toolbar({
   const keysTakenRef = useRef(keysTaken);
   keysTakenRef.current = keysTaken;
   /** The explanation of the element under the mouse pointer, shown in the help window. */
-  const hoverHelp = useHoverHelp();
+  const { help: hoverHelp, warning } = useHoverHelp();
   const [text, setText] = useState('');
   const [invalid, setInvalid] = useState(false);
   const markInputRef = useRef<HTMLInputElement>(null);
@@ -909,9 +909,12 @@ export function Toolbar({
           }}
         />
       </div>
-      {/* The help window: the explanation of the element under the mouse pointer, else how to find help. */}
-      <aside className="toolbar-help" aria-live="polite">
-        {hoverHelp !== undefined ? (
+      {/* The help window: a warning, shown inverted; else the explanation of the element under the mouse pointer; else
+          how to find help. */}
+      <aside className={warning !== undefined ? 'toolbar-help warning' : 'toolbar-help'} aria-live="polite">
+        {warning !== undefined ? (
+          <p className="hint">{warning}</p>
+        ) : hoverHelp !== undefined ? (
           <p className="hint">{hoverHelp}</p>
         ) : (
           <>

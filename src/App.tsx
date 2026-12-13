@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { showWarning } from './hoverHelp';
 import type { Chord } from './chord';
 import type { Key } from './keys';
 import { exportMidi } from './midi';
@@ -158,7 +159,7 @@ export function App() {
     const { sheet, lanes } = currentSheet(workspace.getState());
     const files = exportMidi(`${projectName}: ${sheet.name}`, lanes, sheet.blocks, bpm, sheet.tempo);
     if (files.length === 0) {
-      window.alert('There is nothing to export: no lane of this worksheet has any rectangles.');
+      showWarning('There is nothing to export: no lane of this worksheet has any rectangles.');
       return;
     }
     const fileNames = midiFileNames(exportStem(sheet.name), files.map((file) => file.label), new Date());
@@ -178,7 +179,7 @@ export function App() {
     const { sheet, lanes } = currentSheet(workspace.getState());
     const score = exportScore(sheet.name, lanes, sheet.blocks, bpm, projectName, sheet.tempo);
     if (score === undefined) {
-      window.alert('There is nothing to export: no lane of this worksheet has any rectangles.');
+      showWarning('There is nothing to export: no lane of this worksheet has any rectangles.');
       return;
     }
     downloadBlob(scoreFileName(exportStem(sheet.name), new Date()), new Blob([score], { type: 'text/x-lilypond;charset=utf-8' }));
@@ -192,7 +193,7 @@ export function App() {
     else if (command.action === 'copySheet') workspace.copyWorksheet();
     else if (command.action === 'goSheet') setPickerOpen(true);
     else if (command.action === 'deleteSheet') {
-      if (worksheets.length <= 1) window.alert('The last worksheet cannot be deleted.');
+      if (worksheets.length <= 1) showWarning('The last worksheet cannot be deleted.');
       else workspace.deleteWorksheet();
     }
   };
@@ -220,7 +221,7 @@ export function App() {
     try {
       doc = parseProject(await file.text());
     } catch (error) {
-      window.alert(`Could not open "${file.name}".\n\n${error instanceof Error ? error.message : String(error)}`);
+      showWarning(`Could not open "${file.name}".\n${error instanceof Error ? error.message : String(error)}`);
       return;
     }
     if (!window.confirm(`Open "${file.name}"? This replaces the current work.`)) return;

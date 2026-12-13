@@ -1,4 +1,5 @@
 import { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { showWarning } from '../hoverHelp';
 import { chainGrid, chainOf, findChain, mergeChain, pruneChains, type PooledChain, type RulerChain } from './chains';
 import { drawBlock, drawLane, drawMainRuler, drawSubRuler } from './drawRuler';
 import { record, redo, settle, startHistory, undo, type History, type Step } from '../history';
@@ -301,6 +302,7 @@ const TEMPO_FONT = '12px system-ui, sans-serif';
 const OWN_TEMPO_FONT = '600 12px system-ui, sans-serif';
 /** The field for a segment's speed is at least this wide, even over a narrow segment. */
 const TEMPO_INPUT_MIN_WIDTH_PX = 56;
+const NOTHING_COPIED = 'Nothing has been copied yet: copy a rectangle with c in depeche mode, or a pattern with c in pattern mode.';
 /** A segment's length is only shown if it fits between its lines with this much room on either side. */
 const SEGMENT_LABEL_PADDING_PX = 3;
 /** The volume label spans the width of the delete and plus buttons above it. */
@@ -525,6 +527,13 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     const snapped = snapToSelectedMarks(rows, worldX);
     return snapped === undefined ? undefined : { x: snapped, existing: false };
   };
+  /** Whether the height is that of a lane's segment part or of the upper part of the BPM lane. */
+  const inLines = (y: number) => {
+    const { laneRows, tempoRow } = layoutRef.current;
+    return segmentRowAt(laneRows, y) !== undefined || (tempoRow !== null && y >= tempoRow.segmentTop && y < tempoRow.top);
+  };
+  /** Whether the position is in a lane's segment part or in the upper part of the BPM lane, right of the gutter. */
+  const inSegmentPart = (x: number, y: number) => x >= layoutRef.current.gutter && x <= sizeRef.current.width - RIGHT_GUTTER_PX && inLines(y);
   /** The segment of the BPM lane whose speed a click at this position would set; undefined outside its lower part. */
   const tempoSpeedTarget = (x: number, y: number) => {
     const { gutter, tempoRow } = layoutRef.current;
@@ -1531,7 +1540,8 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       if (switching) {
         // The cursor stays where it is.
       } else if (cursor) pasteRef.current = null;
-      else if (pattern) {
+      else if (!pattern) showWarning(NOTHING_COPIED);
+      else {
         const context = placementContext();
         const x = firstCursorX(pattern, context, origin.x);
         const start =
@@ -1541,6 +1551,7 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
               ? { top: Math.max(0, Math.min(origin.top, laneIds.length - pattern.lanes)), x }
               : undefined;
         pasteRef.current = start ?? null;
+        if (!start) showWarning(`The pattern needs ${pattern.lanes} lanes, but there ${laneIds.length === 1 ? 'is' : 'are'} only ${laneIds.length}.`);
         if (start) {
           const box = pasteBox(pattern, context, start.x);
           showPlace(box.start, box.end);
@@ -1549,7 +1560,11 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       requestDraw();
       return true;
     }
-    if (!cursor || !pattern) return command.action === 'paste';
+    if (!cursor || !pattern) {
+      if (command.action !== 'paste') return false;
+      showWarning(pattern ? 'There is no paste cursor: show it with p first.' : NOTHING_COPIED);
+      return true;
+    }
     const moveTo = (next: PasteCursor) => {
       pasteRef.current = next;
       const box = pasteBox(pattern, placementContext(), next.x);
@@ -1568,7 +1583,14 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       }
       case 'paste': {
         const place = pasteCursorPlace();
-        if (!place?.free) return true;
+        if (!place?.free) {
+          showWarning(
+            place?.kind === 'integrate'
+              ? 'Nothing can be integrated here: none of the places under the paste cursor is empty.'
+              : 'Nothing can be pasted here: the space under the paste cursor is taken (red). Move it to where it is green.',
+          );
+          return true;
+        }
         // Overwriting first deletes the blocks in the way; trimming takes them out too and puts back the pieces left
         // of them, as new blocks with the same content and ruler, which go with the paste for undo.
         // A piece keeps the block's own rulers at the block's edges and takes the pasted rectangles' where they cut it;
@@ -1814,6 +1836,11 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
       setLanes((current) => (existing ? removeSegmentLine : addSegmentLine)(current, laneRow.lane.id, line));
       return;
     }
+    // A click in a segment part that neither removes nor sets a line: the selected ruler isn't binary.
+    if (inSegmentPart(x, y)) {
+      showWarning('A segment line can only be set on a mark of a ruler with a lighter background: select one first.');
+      return;
+    }
     const row = rowAt(layoutRef.current.rows, y);
     if (row) setRulers((current) => selectRuler(current, row.node.id));
   };
@@ -1835,13 +1862,9 @@ export const RulerWorkspace = forwardRef<RulerWorkspaceHandle, RulerWorkspacePro
     const onMove = (e: PointerEvent) => {
       const rect = container.getBoundingClientRect();
       // The BPM lane's upper part takes segment lines like a lane's segment part.
-      const inLines = ({ y }: { y: number }) => {
-        const { laneRows, tempoRow } = layoutRef.current;
-        return segmentRowAt(laneRows, y) !== undefined || (tempoRow !== null && y >= tempoRow.segmentTop && y < tempoRow.top);
-      };
-      const wasInSegments = pointerRef.current !== null && inLines(pointerRef.current);
+      const wasInSegments = pointerRef.current !== null && inLines(pointerRef.current.y);
       pointerRef.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-      const inSegments = inLines(pointerRef.current);
+      const inSegments = inLines(pointerRef.current.y);
       container.classList.toggle('segmenting', inSegments);
       const { tempoRow } = layoutRef.current;
       const y = pointerRef.current.y;
